@@ -220,7 +220,9 @@ function estimateEvents(prev, next){
     if(!b){
       out.push({projectId, kind:"estimate", title:`${label} created`, details:`Total ${money(e.customerTotal)}`});
     }else{
-      if(b.status!==e.status) out.push({projectId, kind:e.status==="accepted" ? "signed" : "estimate",
+      if(b.status==="draft" && e.status==="sent" && e.sentVia) out.push({projectId, kind:"estimate", title:`${label} sent to the client`,
+        details:`Sent via ${e.sentVia} · ${actChange("Status","Draft","Sent")}`});
+      else if(b.status!==e.status) out.push({projectId, kind:e.status==="accepted" ? "signed" : "estimate",
         title:e.status==="accepted" ? `${label} accepted` : `${label}: ${capitalize(e.status)}`, details:actChange("Status",capitalize(b.status),capitalize(e.status))});
       if(round2(b.customerTotal)!==round2(e.customerTotal)) out.push({projectId, kind:"estimate", title:`${label} updated`, details:actChange("Total",money(b.customerTotal),money(e.customerTotal))});
       if(b.estimateNumber && e.estimateNumber!==b.estimateNumber) out.push({projectId, kind:"estimate", title:`Estimate number changed`, details:actChange("Number",b.estimateNumber,e.estimateNumber)});

@@ -542,6 +542,8 @@ function normalizeEstimate(e){
     taxAmount:round2(signedAmount(e.taxAmount)),
     customerTotal:round2(signedAmount(e.customerTotal ?? e.customer)),
     status:ESTIMATE_STATUSES.includes(e.status) ? e.status : "draft",
+    // When and how it was first sent (markEstimateSent); only on estimates that were sent.
+    ...(e.sentAt ? {sentAt:String(e.sentAt), sentVia:String(e.sentVia ?? "")} : {}),
     crmProjectId:e.crmProjectId || null,
     signatures:normalizeSignatures(e.signatures),
     // Options: estimates offered together as choices (Option A, B, C) share an optionGroup.
@@ -837,12 +839,69 @@ function setEstimateStatus(id, status){
   if(!ESTIMATE_STATUSES.includes(status)) return;
   const est=updateEstimate(id,{status,updatedAt:nowISO()});
   if(!est) return;
-  if(BUILDER.id===id) BUILDER.status=status;
+  refreshAfterEstimateStatus(est);
+}
+
+// After a saved status change: the builder, the Saved Estimates list (its dropdown reads the
+// saved record) and the CRM project show the new status at once, without a reload.
+function refreshAfterEstimateStatus(est){
+  if(BUILDER.id===est.id) BUILDER.status=est.status;
   if(isChangeOrder(est)){ if(est.crmProjectId) refreshProjectContract(est.crmProjectId); }
   else syncProjectFromEstimateStatus(est);
   updateBuilderMeta();
   renderSavedEstimates();
   renderCrmBoard();
+}
+
+/* ---------- "Sent" after a successful send ---------- */
+
+// Called once a send succeeded: the email went out from the CRM, it was handed to Gmail, or a
+// signing link was created. Only a Draft becomes Sent: Sent, Accepted (signed), Rejected
+// (declined) and Completed are never changed. Calling it again changes nothing and logs nothing.
+// The lead's history gets "<estimate> sent to the client · Sent via <how>" (activity.js).
+function markEstimateSent(estimateId, via="email"){
+  const est=getEstimate(estimateId);
+  if(!est || est.status!=="draft") return false;
+  const now=nowISO();
+  const saved=updateEstimate(est.id,{status:"sent",sentAt:now,sentVia:String(via || "email"),updatedAt:now});
+  if(!saved) return false;
+  refreshAfterEstimateStatus(saved);
+  return true;
+}
+
+// One-time repair: estimates still Draft although they were sent (a signing link was created
+// for them, or the history records an email with them) become Sent. Runs once per browser and
+// data copy, when the data is complete: at start without the cloud, after the first sync with it.
+const SENT_BACKFILL_KEY = storageKey("evercraftEstimateSentBackfill1");
+
+function estimateSendEvidence(est, emails){
+  const sig=(est.signatures || []).filter(s=>s.type==="estimate").sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)))[0];
+  if(sig) return {via:"signature request", at:sig.createdAt};
+  if(est.estimateNumber){
+    const num=est.estimateNumber.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    const re=new RegExp(`(^|[^\\w-])${num}(?![\\w-])`);
+    const mail=emails.find(a=>re.test(a.title) || re.test(a.details));
+    if(mail) return {via:"email", at:mail.at};
+  }
+  return null;
+}
+
+function backfillSentEstimates(){
+  if(readStore(SENT_BACKFILL_KEY,false)) return 0;
+  const emails=(typeof loadActivity==="function" ? loadActivity() : []).filter(a=>a.kind==="email")
+    .sort((a,b)=>a.at.localeCompare(b.at));
+  const list=loadEstimates(), now=nowISO(), changed=[];
+  for(const e of list){
+    if(e.status!=="draft") continue;
+    const ev=estimateSendEvidence(e,emails);
+    if(!ev) continue;
+    Object.assign(e,{status:"sent", sentAt:ev.at || now, sentVia:ev.via, updatedAt:now});
+    changed.push(e);
+  }
+  if(changed.length && !saveEstimates(list)) return 0;
+  writeStore(SENT_BACKFILL_KEY,true);
+  changed.forEach(e=>{ if(!isChangeOrder(e)) syncProjectFromEstimateStatus(e); });
+  return changed.length;
 }
 
 function printSavedEstimate(id){
@@ -1161,14 +1220,16 @@ function emailEstimateOptions(ds){
   const subject=`${companyName()} Estimate - ${ds.length} options - ${first.address || first.clientName || "Project"}`;
   ds.forEach(d=>issueEstimateNumber(d.estimateNumber));
   const files=ds.map(d=>({filename:estimatePdfName(d),render:()=>renderPrintView(d)}));
-  const viaGmail=(to=first.clientEmail,subj=subject)=>{ openMailto(to,subj,buildOptionsEmailSummary(ds)); downloadPdfsForGmail(files); };
+  const markSent=via=>ds.forEach(d=>markEstimateSent(d.id,via));
+  const viaGmail=(to=first.clientEmail,subj=subject)=>{ openMailto(to,subj,buildOptionsEmailSummary(ds)); markSent("Gmail"); downloadPdfsForGmail(files); };
   if(!canSendFromCrm()) return viaGmail();
   openSendMail({
     title:`Send ${ds.length} options (${ds.map(d=>d.estimateNumber).join(", ")})`,
     to:first.clientEmail, subject, text:buildOptionsEmailSummary(ds),
     attachments:files,
     activity:{projectId:activityProjectFor(first,loadProjects()),what:`Estimate options ${ds.map(d=>d.optionLabel || d.estimateNumber).join(", ")} (${first.estimateNumber})`},
-    fallback:({to,subject:subj})=>viaGmail(to,subj)
+    fallback:({to,subject:subj})=>viaGmail(to,subj),
+    onSent:()=>markSent("email")
   });
 }
 
@@ -1197,7 +1258,7 @@ function emailOneEstimate(d){
   const subject=`${companyName()} ${kind} ${d.estimateNumber}${d.optionLabel && d.optionGroup ? ` (${d.optionLabel})` : ""} - ${d.address || d.clientName || "Project"}`;
   issueEstimateNumber(d.estimateNumber);
   const pdf={filename:estimatePdfName(d),render:()=>renderPrintView(d)};
-  const viaGmail=(to=d.clientEmail,subj=subject)=>{ openMailto(to,subj,buildEmailSummary(d)); downloadPdfsForGmail([pdf]); };
+  const viaGmail=(to=d.clientEmail,subj=subject)=>{ openMailto(to,subj,buildEmailSummary(d)); markEstimateSent(d.id,"Gmail"); downloadPdfsForGmail([pdf]); };
   if(!canSendFromCrm()) return viaGmail();
   openSendMail({
     title:`Send ${kind.toLowerCase()} ${d.estimateNumber}`,
@@ -1205,6 +1266,7 @@ function emailOneEstimate(d){
     filename:estimatePdfName(d),
     render:()=>renderPrintView(d),
     activity:{projectId:activityProjectFor(d,loadProjects()),what:estimateDocLabel(d)},
-    fallback:({to,subject:subj})=>viaGmail(to,subj)
+    fallback:({to,subject:subj})=>viaGmail(to,subj),
+    onSent:()=>markEstimateSent(d.id,"email")
   });
 }
