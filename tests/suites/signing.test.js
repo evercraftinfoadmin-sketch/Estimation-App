@@ -73,7 +73,8 @@ const SIG_PNG='data:image/png;base64,'+Buffer.from('\x89PNG\r\n\x1a\nfake','lati
   await p.click('#mainNav [data-page=crm]'); await p.waitForTimeout(200);
   const card=()=>p.locator('.kcard',{hasText:'Ann Lee'});
   ok((await card().locator('.sign-badge').textContent()).includes('Estimate: waiting'),'the card shows the estimate is waiting for a signature');
-  await card().locator('[data-action=to-prospect]').click();
+  // Sending it for signature made the estimate Sent, so its CRM project starts in Prospects.
+  ok(await p.evaluate(()=>loadEstimates()[0].status)==='sent' && await p.evaluate(()=>loadProjects()[0].stage)==='prospect','the estimate sent for signature is Sent, and its CRM project starts in Prospects');
   await card().locator('[data-action=to-job]').click();
   await p.evaluate(()=>{ const pr=loadProjects()[0]; updateProject(pr.id,{scheduledDate:'2026-11-02',assignedTechnician:'Bob'}); renderCrmBoard(); });
   const before=docs.size;
