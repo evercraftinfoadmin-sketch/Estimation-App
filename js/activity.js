@@ -174,6 +174,7 @@ function projectEvents(prev, next){
     if(b.estimateId!==p.estimateId && p.estimateId) out.push({projectId:id, kind:"estimate", title:`Estimate ${p.estimateNumber || ""} linked`.replace(/\s+/g," ")});
     const mat=materialsTotal(p.materials), matBefore=materialsTotal(b.materials);
     if(mat!==matBefore || p.materials.length!==b.materials.length) out.push({projectId:id, kind:"other", title:"Materials updated", details:`${p.materials.length} item${p.materials.length===1?"":"s"} · ${money(mat)} (was ${money(matBefore)})`});
+    if(typeof financeEvents==="function") out.push(...financeEvents(b,p)); // Financial Dashboard records
     out.push(...projectSignatureEvents(id,b.signatures,p.signatures));
   }
   for(const b of prev) if(!nextIds.has(b.id)) out.push({projectId:b.id, kind:"deleted", title:"Lead deleted", details:b.clientName || b.address || ""});

@@ -1,0 +1,129 @@
+# Project Financial Dashboard
+
+Every CRM project window has two tabs: **📋 Project** (the details, as before) and
+**💰 Financial Dashboard**. The dashboard shows the whole financial picture of that one job: what the
+client pays, what the company spends, what employees earn and receive, where unexpected costs and
+rework happen, and the actual net profit and margin.
+
+Open it from the project window's tab, from the **💰 Profit** line on a CRM card, or from the
+**🧱 Materials** line on a card (opens the Materials section). A new lead must be saved first.
+
+## What is on the tab
+
+1. **13 figures (KPI cards):** Total Project Revenue, Original Contract Value, Approved Additional
+   Work, Total Material Costs, Total Labor Costs, Basic Expenses, Unexpected Expenses, Rework Costs,
+   Total Project Costs, Net Profit, Profit Margin, Outstanding Client Payments, Unpaid Payroll.
+2. **Cash flow vs profitability:** two separate panels (see below).
+3. **Estimate vs actual:** Category | Planned | Actual | Difference for materials, labor, basic
+   expenses, unexpected expenses, rework, total costs, revenue and net profit. Overruns are red
+   ("Over budget" / "Below plan"), savings green ("Saved" / "Above plan"). **✎ Planned budget**
+   sets the planned amounts.
+4. **Expense breakdown:** each cost category with its amount and its % of total costs.
+5. **Filters:** date from / to, category (also each basic-expense category), employee / supplier,
+   payment status. They filter the record lists and the transaction history; the figures at the top
+   always show the whole project.
+6. **Sections**, each with **+ Add**, **Edit** and **✕** (delete):
+   - **Materials:** material, store / supplier, quantity, unit, unit price, total (qty × unit price),
+     purchase date, paid / not paid, notes, attachments.
+   - **Labor & Payroll:** employee / contractor, work description, work date, hours × hourly rate or
+     a fixed payment, total, payments made (date, amount, note: the payment history), status
+     (Paid / Partially Paid / Unpaid, from the payments), notes. **Pay remaining balance** adds a payment
+     for the rest. Accrued payroll is shown separately from paid payroll.
+   - **Basic Expenses:** category (Transportation, Fuel, Equipment rental, Parking, Delivery, Disposal /
+     Trash removal, Permits, Other expenses), description, amount, date, paid / not paid, notes,
+     attachments.
+   - **Unexpected Expenses:** description, reason, amount, date, responsible person, paid / not paid,
+     notes, attachments.
+   - **Rework:** description, reason, responsible employee / contractor, labor cost, material cost, total,
+     date, notes, photos / attachments. Enter rework hours and materials here only, not again under
+     Labor or Materials.
+   - **Additional Work:** description, price, expected material and labor costs, expected profit, status
+     (Proposed / Approved / Completed / Paid), approval date, payment status (and amount received when
+     partially paid), notes.
+7. **Transaction history:** every money event, newest first: costs, payroll payments, approved additional
+   work, change orders and client payments (from the invoices).
+
+Records are saved the moment **Save** is pressed in the record window, and every figure is recalculated
+after each change. Saving the Project tab never changes them.
+
+## Formulas
+
+```
+Total Revenue  = Original Contract Value + Approved Additional Work
+Total Costs    = Materials + Labor + Basic Expenses + Unexpected Expenses + Rework
+Net Profit     = Total Revenue − Total Costs
+Profit Margin  = Net Profit / Total Revenue × 100 %      ("—" when there is no revenue)
+```
+
+- **Original Contract Value** = the linked estimate (when the client signed several options, their sum).
+  A job without an estimate: enter it in **✎ Planned budget**.
+- **Approved Additional Work** = accepted change orders + additional-work entries with status Approved,
+  Completed or Paid. *Proposed* work (and draft / sent change orders) is shown but never counted.
+- **Labor** counts what was earned (accrued), paid or not. Unpaid payroll = earned − paid, per person
+  (an overpayment never makes it negative).
+- **Planned revenue** = the original contract; **planned profit** = original contract − planned costs.
+
+## Cash flow vs profitability
+
+| Cash flow (money that moved) | Profitability (what the job earns) |
+|---|---|
+| Total invoiced (the project's invoices) | Total revenue |
+| Total collected from client (invoice payments + money received for additional work tracked here) | Total accrued expenses (= total costs) |
+| Outstanding receivables (invoiced, not collected) | of which not paid yet |
+| Remaining client balance (revenue not collected yet) | Unpaid payroll |
+| Total paid expenses | Accrued vs paid payroll |
+| Net cash position (collected − paid expenses) | Net project profit and margin |
+
+A contract is not money received, an invoice is not a payment collected, payroll earned is not payroll
+paid, and an expense incurred is not always paid: each is shown separately.
+
+## Where the data comes from (no duplicates)
+
+| Figure | Source |
+|---|---|
+| Original contract | the project's linked estimate (Estimates) |
+| Change orders | the job's change orders (Estimates). Listed in Additional Work automatically. **+ Costs** adds expected costs and notes to one, linked to it, so it is never counted twice. |
+| Invoiced, client payments | the project's invoices and their payments (Invoices) |
+| Materials | the project's materials list (the same list the CRM card shows) |
+| Labor, expenses, rework, additional work, planned budget | stored on the CRM project (`finance`) |
+
+Every record belongs to one CRM project. A record has a unique id, so it is saved once; adding a record
+with the same date, description and amount as an existing one asks first.
+
+## Data structure
+
+Stored on the CRM project (`constructionEstimatorCRM`), only when the project has financial data, so
+existing projects keep exactly their shape:
+
+```
+materials: [{id, name, store, qty, unitPrice, unit?, date?, notes?, unpaid?, createdAt?, updatedAt?}]
+finance: {
+  plan: {materials?, labor?, basic?, unexpected?, rework?},
+  contractValue?,                     // only for a job without an estimate
+  labor:      [{id, worker, description, date, mode: "hourly"|"fixed", hours, rate, fixedAmount,
+                payments: [{id, date, amount, note}], notes, createdAt, updatedAt}],
+  basic:      [{id, category, description, amount, date, unpaid?, notes, …}],
+  unexpected: [{id, description, reason, amount, date, responsible, unpaid?, notes, …}],
+  rework:     [{id, description, reason, responsible, laborCost, materialCost, date, unpaid?, notes, …}],
+  additional: [{id, description, price, materialCost, laborCost, status, approvalDate,
+                payStatus, received?, changeOrderId?, date, notes, …}]
+}
+```
+
+Empty values are not stored. With shared cloud data (Base44) `finance` travels in the CrmProject
+record's `extra` field: **no table change is needed**, and projects without financial data are not
+re-uploaded. Two people editing the same project's records at the same moment follow the usual conflict
+rule (the cloud copy is kept, the other copy saved as a conflict copy).
+
+**Attachments** (receipts, invoices, photos, documents, up to 15 MB each) are kept in this browser's
+IndexedDB, with the project photos (owner `fin:<project id>:<record id>`). Like project photos they are
+not shared through the cloud yet and are not in the JSON backup.
+
+The lead's **History** records financial changes (record added / updated / deleted, payroll payments,
+planned budget updated).
+
+## Tests
+
+`tests/suites/finance.test.js` builds a test job (fake data) and checks every figure against amounts
+worked out by hand, plus editing, deleting, duplicates, filters, attachments, the history, reload, the
+cloud round trip and the phone layout. Run: `cd tests && node run.js finance`.

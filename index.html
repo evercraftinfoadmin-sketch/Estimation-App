@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Estimate Builder + CRM</title>
 <!-- Bump ?v= on every release so browsers/CDNs never mix old scripts with a new page. -->
-<link rel="stylesheet" href="css/styles.css?v=2026.11.27a">
+<link rel="stylesheet" href="css/styles.css?v=2026.12.03a">
 </head>
 <body>
 
@@ -562,6 +562,12 @@
 <div id="projectModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
   <form class="modal-box" id="projectForm">
     <div class="modal-head"><h2 id="projectModalTitle">CRM Project</h2><button type="button" class="btn-icon" data-close="projectModal" aria-label="Close">✕</button></div>
+    <div class="pm-tabs" role="tablist" aria-label="Project sections">
+      <button type="button" role="tab" class="pm-tab active" id="pmTabDetails" data-pm-tab="details" aria-selected="true" aria-controls="pmDetailsPane">📋 Project</button>
+      <button type="button" role="tab" class="pm-tab" id="pmTabFinance" data-pm-tab="finance" aria-selected="false" aria-controls="pmFinancePane">💰 Financial Dashboard</button>
+    </div>
+    <div id="pmFinancePane" class="fin" role="tabpanel" aria-labelledby="pmTabFinance" hidden></div>
+    <div id="pmDetailsPane" role="tabpanel" aria-labelledby="pmTabDetails">
     <div class="btn-row pm-share" id="pmShare" hidden>
       <button type="button" class="btn btn-light btn-sm" data-pm-share>📤 Share Lead</button>
       <button type="button" class="btn btn-light btn-sm" data-pm-copy>🔗 Copy Link</button>
@@ -654,20 +660,14 @@
     </div>
 
     <h3>Materials</h3>
-    <p class="small" style="margin-top:-4px">What was bought for this job. Saved with the project. Only your team sees this; it is never on client documents.</p>
+    <p class="small" style="margin-top:-4px">What was bought for this job. Added, edited and deleted in the <b>Financial Dashboard</b> tab (saved right away). Only your team sees this; it is never on client documents.</p>
     <div class="pm-materials" id="pmMaterials">
-      <div class="table-wrap">
-        <table class="mat-table">
-          <thead><tr><th>Item</th><th>Store</th><th>Qty</th><th>Unit price</th><th class="num">Total</th><th></th></tr></thead>
-          <tbody id="pmMaterialRows"></tbody>
-        </table>
-      </div>
-      <button type="button" class="btn btn-light btn-sm" data-mat-action="add">+ Add Material</button>
       <div class="mat-summary">
-        <div><span>Materials total</span><b id="pmMaterialsTotal">$0.00</b></div>
+        <div><span>Materials total · <span id="pmMaterialsCount">0 purchases</span></span><b id="pmMaterialsTotal">$0.00</b></div>
         <div><span>Job total (estimate)</span><b id="pmMaterialsJob">—</b></div>
         <div><span>Left after materials</span><b id="pmMaterialsLeft">—</b></div>
       </div>
+      <button type="button" class="btn btn-light btn-sm" data-pm-action="open-materials">🧱 Manage materials in the Financial Dashboard</button>
     </div>
 
     <h3>Photos</h3>
@@ -685,6 +685,23 @@
       <div class="btn-row">
         <button type="button" class="btn btn-light" data-close="projectModal">Cancel</button>
         <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </div>
+    </div>
+  </form>
+</div>
+
+<!-- Financial Dashboard: add / edit one record (js/finance.js). Saved right away. -->
+<div id="finModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="finModalTitle">
+  <form class="modal-box fin-form-box" id="finForm" novalidate>
+    <div class="modal-head"><h2 id="finModalTitle">Record</h2><button type="button" class="btn-icon" data-fin-close aria-label="Close">✕</button></div>
+    <div id="finFormFields"></div>
+    <div id="finFormAttachments"></div>
+    <div class="btn-row between">
+      <button type="button" class="btn btn-danger" id="finFormDelete">Delete</button>
+      <div class="btn-row">
+        <button type="button" class="btn btn-light" data-fin-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="finFormSave">Save</button>
       </div>
     </div>
   </form>
@@ -842,27 +859,28 @@
 
 <div id="printView" class="print-view"></div>
 
-<script src="js/config.js?v=2026.11.27a"></script>
-<script src="js/docstyles.js?v=2026.11.27a"></script>
-<script src="js/core.js?v=2026.11.27a"></script>
-<script src="js/calc.js?v=2026.11.27a"></script>
-<script src="js/settings.js?v=2026.11.27a"></script>
-<script src="js/address.js?v=2026.11.27a"></script>
-<script src="js/categories.js?v=2026.11.27a"></script>
-<script src="js/services.js?v=2026.11.27a"></script>
-<script src="js/photos.js?v=2026.11.27a"></script>
-<script src="js/cloud.js?v=2026.11.27a"></script>
-<script src="js/estimates.js?v=2026.11.27a"></script>
-<script src="js/changeorders.js?v=2026.11.27a"></script>
-<script src="js/calendar.js?v=2026.11.27a"></script>
-<script src="js/crm.js?v=2026.11.27a"></script>
-<script src="js/clients.js?v=2026.11.27a"></script>
-<script src="js/calview.js?v=2026.11.27a"></script>
-<script src="js/invoices.js?v=2026.11.27a"></script>
-<script src="js/importer.js?v=2026.11.27a"></script>
-<script src="js/mail.js?v=2026.11.27a"></script>
-<script src="js/signing.js?v=2026.11.27a"></script>
-<script src="js/activity.js?v=2026.11.27a"></script>
-<script src="js/app.js?v=2026.11.27a"></script>
+<script src="js/config.js?v=2026.12.03a"></script>
+<script src="js/docstyles.js?v=2026.12.03a"></script>
+<script src="js/core.js?v=2026.12.03a"></script>
+<script src="js/calc.js?v=2026.12.03a"></script>
+<script src="js/settings.js?v=2026.12.03a"></script>
+<script src="js/address.js?v=2026.12.03a"></script>
+<script src="js/categories.js?v=2026.12.03a"></script>
+<script src="js/services.js?v=2026.12.03a"></script>
+<script src="js/photos.js?v=2026.12.03a"></script>
+<script src="js/cloud.js?v=2026.12.03a"></script>
+<script src="js/estimates.js?v=2026.12.03a"></script>
+<script src="js/changeorders.js?v=2026.12.03a"></script>
+<script src="js/calendar.js?v=2026.12.03a"></script>
+<script src="js/crm.js?v=2026.12.03a"></script>
+<script src="js/clients.js?v=2026.12.03a"></script>
+<script src="js/calview.js?v=2026.12.03a"></script>
+<script src="js/invoices.js?v=2026.12.03a"></script>
+<script src="js/finance.js?v=2026.12.03a"></script>
+<script src="js/importer.js?v=2026.12.03a"></script>
+<script src="js/mail.js?v=2026.12.03a"></script>
+<script src="js/signing.js?v=2026.12.03a"></script>
+<script src="js/activity.js?v=2026.12.03a"></script>
+<script src="js/app.js?v=2026.12.03a"></script>
 </body>
 </html>
