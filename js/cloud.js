@@ -614,6 +614,8 @@ async function cloudSyncOnce(){
     if(conflicts) notes.push(`${conflicts} conflict(s): the cloud version was kept`);
     if(CLOUD.failures.length) notes.push(CLOUD.failures.slice(0,3).map(f=>f.reason).join("; "));
     setCloudState("synced", notes.join(" · "));
+    // One-time repair of sent estimates still at Draft (estimates.js); its save is uploaded next.
+    if(typeof backfillSentEstimates==="function" && backfillSentEstimates()) changed=true;
     if(conflicts) showToast("Some records were changed by someone else: their version was kept (your copy is saved).");
   }catch(err){
     if(CLOUD.suspended) return;

@@ -135,7 +135,10 @@ async function createSignRequest({type, title, html, clientName, clientEmail, re
   const res=await signCall("/sign/create",{type,title,html,css:signDocCss(),clientName,clientEmail,company:companyName(),ref,group,option});
   if(res.error) return res;
   const entry={id:res.id,type,title,status:"pending",url:res.url,sentTo:clientEmail||"",createdAt:res.createdAt,signedAt:"",signerName:""};
-  if(estimateId){ const e=getEstimate(estimateId); if(e) updateEstimate(estimateId,{signatures:[...e.signatures,entry],updatedAt:nowISO()}); }
+  if(estimateId){
+    const e=getEstimate(estimateId);
+    if(e && updateEstimate(estimateId,{signatures:[...e.signatures,entry],updatedAt:nowISO()})) markEstimateSent(estimateId,"signature request");
+  }
   if(projectId){ const p=getProject(projectId); if(p) updateProject(projectId,{signatures:[...p.signatures,entry]}); }
   return {url:res.url, entry};
 }

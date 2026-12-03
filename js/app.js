@@ -161,6 +161,9 @@ function init(){
   wireSignEvents();
   wireActivityEvents();
   wireCloudEvents();
+  // Estimates left at Draft although they were sent: fixed once. With the shared cloud data this
+  // waits for the first sync (cloudSyncOnce), so the repair sees all the estimates.
+  if(!cloudConfig().appId) backfillSentEstimates();
   newEstimate();
   showPage(location.hash.slice(1) || "builder");
   cleanupOrphanPhotos();
