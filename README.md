@@ -80,6 +80,8 @@ one job in one place. See [docs/FINANCIAL_DASHBOARD.md](docs/FINANCIAL_DASHBOARD
 - Filters (date, category, employee / supplier, payment status), a transaction history, and receipt /
   invoice / photo / document attachments (kept in this browser, like project photos).
 - The CRM card shows the job's profit ("💰 Profit $X · Y%").
+- The **💰 Financials** menu page lists every project's revenue, costs, profit, margin, client balance and
+  unpaid payroll with company totals, filters and CSV export; a row opens that project's dashboard.
 
 **Settings**: company details (phone, email, license #), default markup, sales tax, what the tax applies to,
 the next estimate #, and the **Terms & Conditions** that are added to every estimate PDF and email.
@@ -153,6 +155,7 @@ js/services.js      services database & Services page
 js/estimates.js     Estimate Builder, Saved Estimates, Print/PDF, Email
 js/changeorders.js  change orders: numbering, credits, contract total, CRM / invoice / signing pieces
 js/crm.js           CRM pipeline and Estimate ↔ CRM links
+js/financials.js    💰 Financials menu page (all projects, totals, CSV)
 js/finance.js       Financial Dashboard tab of a CRM project (records, calculations, filters, attachments)
 js/photos.js        CRM project photos (IndexedDB, resizing, gallery)
 js/cloud.js         shared cloud data: Base44 sign-in and sync (off without an app id)

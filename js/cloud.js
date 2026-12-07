@@ -672,6 +672,7 @@ function refreshVisibleData(){
   else if(page==="services") renderServicesPage();
   else if(page==="crm") renderCrmBoard();
   else if(page==="invoices") renderInvoicesPage();
+  else if(page==="financials") renderFinancialsPage();
   else if(page==="builder") updateBuilderMeta();
   else if(leadIdFromHash(page)) renderLeadPage();
 }

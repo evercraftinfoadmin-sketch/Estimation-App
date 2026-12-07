@@ -2,7 +2,7 @@
 
 /* Navigation, event wiring and start-up. */
 
-const PAGES = ["builder","estimates","services","crm","clients","calendar","invoices","signatures","settings"];
+const PAGES = ["builder","estimates","services","crm","clients","calendar","invoices","financials","signatures","settings"];
 
 function showPage(name){
   // "lead=<id>": one lead card on its own (a shared lead link, js/activity.js).
@@ -24,6 +24,7 @@ function showPage(name){
   else if(name==="calendar") renderCalendarPage();
   else if(name==="clients") renderClientsPage();
   else if(name==="invoices") renderInvoicesPage();
+  else if(name==="financials") renderFinancialsPage();
   else if(name==="signatures") renderSignaturesPage();
   else if(name==="settings") loadSettingsForm();
   else if(name==="builder") updateBuilderMeta();
@@ -154,6 +155,7 @@ function init(){
   wireImportEvents();
   wireInvoiceEvents();
   wireFinanceEvents();
+  wireFinancialsPage();
   wireMailEvents();
   wireCalendarEvents();
   wireCalendarPage();

@@ -312,6 +312,55 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   await p.setViewportSize({width:1360,height:5600});
   await p.screenshot({path:path.join(__dirname,'..','output','finance-desktop.png')});
 
+  // ---------- 💰 Financials page (menu) ----------
+  await p.setViewportSize({width:1360,height:1000});
+  await p.evaluate(()=>closeModal('projectModal'));
+  // A second job, without an estimate, losing money: contract $1,000, costs $1,500 (payroll unpaid).
+  await p.evaluate(()=>{ const l=readStore(STORAGE_KEYS.crm,[]); l.push({id:'crm-loss',clientName:'TEST Losing Job',stage:'started',
+    finance:{contractValue:1000,labor:[{id:'l9',worker:'Sam',mode:'fixed',fixedAmount:1500}],plan:{labor:1200}},createdAt:'2026-11-01T00:00:00Z',updatedAt:'2026-11-01T00:00:00Z'});
+    l.push({id:'crm-lead',clientName:'TEST Empty Lead',stage:'lead'}); localStorage.setItem(STORAGE_KEYS.crm,JSON.stringify(l)); });
+  await p.click('#mainNav [data-page=financials]');
+  ok(await p.isVisible('#page-financials') && (await p.textContent('#mainNav [data-page=financials]')).includes('Financials'),'menu: 💰 Financials page');
+  const pageRows=()=>p.locator('#finPageBody tbody tr.fin-page-row');
+  ok(await pageRows().count()===2,'jobs are listed; an empty lead is not');
+  const pk=async label=>(await p.locator('#finPageBody .fin-kpi').filter({has:p.locator('.fin-kpi-label',{hasText:new RegExp('^'+label+'$')})}).locator('.fin-kpi-value').textContent()).trim();
+  ok(await pk('Total Revenue')==='$13,400.00' && await pk('Total Costs')==='$5,450.00' && await pk('Net Profit')==='$7,950.00','company totals: revenue $12,400 + $1,000, costs $3,950 + $1,500, profit $7,950');
+  ok(await pk('Unpaid Payroll')==='$1,900.00' && await pk('Outstanding Client Payments')==='$9,000.00','company totals: unpaid payroll $1,900, clients owe $9,000');
+  const lossRow=p.locator('#finPageBody tr',{hasText:'TEST Losing Job'});
+  ok((await lossRow.innerText()).includes('-$500.00') && (await lossRow.innerText()).includes('Over $300.00'),'a project row: net profit -$500, over budget by $300');
+  ok((await p.innerText('#finPageBody tfoot')).includes('$7,950.00'),'totals row');
+  await p.selectOption('#finPageShow','loss');
+  ok(await pageRows().count()===1 && (await pageRows().first().innerText()).includes('TEST Losing Job'),'filter: losing money');
+  await p.selectOption('#finPageShow','');
+  await p.selectOption('#finPageSort','profit-desc');
+  ok((await pageRows().first().innerText()).includes('TEST Finance Client'),'sort: highest profit first');
+  await p.fill('#finPageSearch','losing');
+  ok(await pageRows().count()===1,'search by client');
+  await p.fill('#finPageSearch','');
+  await p.selectOption('#finPageStage','lead');
+  ok(await pageRows().count()===1 && (await pageRows().first().innerText()).includes('TEST Empty Lead'),'stage filter shows leads too');
+  await p.selectOption('#finPageStage','active');
+  const dl=p.waitForEvent('download');
+  await p.click('#btnFinExport');
+  const csv=fs.readFileSync(await (await dl).path(),'utf8');
+  ok(csv.includes('Net profit') && csv.includes('TEST Losing Job') && csv.includes('-500'),'Export CSV');
+  await lossRow.locator('[data-fin-open]').click();
+  ok(await p.isVisible('#pmFinancePane') && (await p.textContent('#projectModalTitle'))==='TEST Losing Job','Open → that project\'s Financial Dashboard tab');
+  await p.click('#pmFinancePane [data-fin-add=basic]');
+  await p.fill('#finF_amount','100'); await p.click('#finFormSave');
+  await p.evaluate(()=>closeModal('projectModal'));
+  ok(await pk('Total Costs')==='$5,550.00','a change in a project shows on the page when its window closes');
+  const m2=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await m2.goto(FILE);
+  await m2.evaluate(list=>localStorage.setItem(STORAGE_KEYS.crm,JSON.stringify(list)),await p.evaluate(()=>readStore(STORAGE_KEYS.crm,[])));
+  await m2.reload(); await m2.evaluate(()=>showPage('financials'));
+  ok(await m2.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'phone: the Financials page fits the screen');
+  await m2.setViewportSize({width:390,height:2200});
+  await m2.screenshot({path:path.join(__dirname,'..','output','financials-phone.png')});
+  await m2.close();
+  await p.setViewportSize({width:1360,height:1300});
+  await p.screenshot({path:path.join(__dirname,'..','output','financials-desktop.png')});
+
   ok(errs.length===0,'no page errors'+(errs.length?': '+errs.join(' | '):''));
   await b.close();
   console.log(`\n${pass} passed, ${fail} failed`);

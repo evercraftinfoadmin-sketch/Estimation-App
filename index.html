@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Estimate Builder + CRM</title>
 <!-- Bump ?v= on every release so browsers/CDNs never mix old scripts with a new page. -->
-<link rel="stylesheet" href="css/styles.css?v=2026.12.03a">
+<link rel="stylesheet" href="css/styles.css?v=2026.12.07a">
 </head>
 <body>
 
@@ -24,6 +24,7 @@
         <button data-page="clients">Clients</button>
         <button data-page="calendar">Calendar</button>
         <button data-page="invoices">Invoices</button>
+        <button data-page="financials">💰 Financials</button>
         <button data-page="signatures">Signatures</button>
         <button data-page="settings">Settings</button>
       </nav>
@@ -256,6 +257,45 @@
         <div class="calv-phone" id="calViewPhone"></div>
       </section>
       <section class="card calv-day" id="calViewDay"></section>
+    </section>
+
+    <section id="page-financials" class="page" hidden>
+      <div class="page-head">
+        <div><h1>💰 Financial Dashboard</h1><div class="page-sub">Revenue, costs and profit of every project in one place. Click a project to open its own Financial Dashboard.</div></div>
+        <div class="btn-row"><button class="btn btn-light" id="btnFinExport">⬇ Export CSV</button></div>
+      </div>
+      <section class="card">
+        <div class="toolbar fin-page-toolbar">
+          <input id="finPageSearch" type="search" placeholder="Search client, address or estimate #" aria-label="Search projects">
+          <select id="finPageStage" aria-label="Stage filter">
+            <option value="active">Jobs (and any project with costs)</option>
+            <option value="all">All projects with numbers</option>
+            <option value="lead">Leads / Clients</option>
+            <option value="prospect">Prospects</option>
+            <option value="job">Client / Job</option>
+            <option value="started">Start the Project</option>
+            <option value="completed">Project Completed</option>
+            <option value="followup">Follow-up</option>
+          </select>
+          <select id="finPageShow" aria-label="Show">
+            <option value="">Every project</option>
+            <option value="loss">Losing money</option>
+            <option value="over">Over budget</option>
+            <option value="owed">Client still owes</option>
+            <option value="payroll">Unpaid payroll</option>
+          </select>
+          <select id="finPageSort" aria-label="Sort by">
+            <option value="updated">Recently updated</option>
+            <option value="profit-asc">Lowest profit first</option>
+            <option value="profit-desc">Highest profit first</option>
+            <option value="margin-asc">Lowest margin first</option>
+            <option value="revenue-desc">Highest revenue first</option>
+            <option value="balance-desc">Most owed by client</option>
+            <option value="client">Client name</option>
+          </select>
+        </div>
+        <div id="finPageBody"></div>
+      </section>
     </section>
 
     <section id="page-signatures" class="page" hidden>
@@ -859,28 +899,29 @@
 
 <div id="printView" class="print-view"></div>
 
-<script src="js/config.js?v=2026.12.03a"></script>
-<script src="js/docstyles.js?v=2026.12.03a"></script>
-<script src="js/core.js?v=2026.12.03a"></script>
-<script src="js/calc.js?v=2026.12.03a"></script>
-<script src="js/settings.js?v=2026.12.03a"></script>
-<script src="js/address.js?v=2026.12.03a"></script>
-<script src="js/categories.js?v=2026.12.03a"></script>
-<script src="js/services.js?v=2026.12.03a"></script>
-<script src="js/photos.js?v=2026.12.03a"></script>
-<script src="js/cloud.js?v=2026.12.03a"></script>
-<script src="js/estimates.js?v=2026.12.03a"></script>
-<script src="js/changeorders.js?v=2026.12.03a"></script>
-<script src="js/calendar.js?v=2026.12.03a"></script>
-<script src="js/crm.js?v=2026.12.03a"></script>
-<script src="js/clients.js?v=2026.12.03a"></script>
-<script src="js/calview.js?v=2026.12.03a"></script>
-<script src="js/invoices.js?v=2026.12.03a"></script>
-<script src="js/finance.js?v=2026.12.03a"></script>
-<script src="js/importer.js?v=2026.12.03a"></script>
-<script src="js/mail.js?v=2026.12.03a"></script>
-<script src="js/signing.js?v=2026.12.03a"></script>
-<script src="js/activity.js?v=2026.12.03a"></script>
-<script src="js/app.js?v=2026.12.03a"></script>
+<script src="js/config.js?v=2026.12.07a"></script>
+<script src="js/docstyles.js?v=2026.12.07a"></script>
+<script src="js/core.js?v=2026.12.07a"></script>
+<script src="js/calc.js?v=2026.12.07a"></script>
+<script src="js/settings.js?v=2026.12.07a"></script>
+<script src="js/address.js?v=2026.12.07a"></script>
+<script src="js/categories.js?v=2026.12.07a"></script>
+<script src="js/services.js?v=2026.12.07a"></script>
+<script src="js/photos.js?v=2026.12.07a"></script>
+<script src="js/cloud.js?v=2026.12.07a"></script>
+<script src="js/estimates.js?v=2026.12.07a"></script>
+<script src="js/changeorders.js?v=2026.12.07a"></script>
+<script src="js/calendar.js?v=2026.12.07a"></script>
+<script src="js/crm.js?v=2026.12.07a"></script>
+<script src="js/clients.js?v=2026.12.07a"></script>
+<script src="js/calview.js?v=2026.12.07a"></script>
+<script src="js/invoices.js?v=2026.12.07a"></script>
+<script src="js/finance.js?v=2026.12.07a"></script>
+<script src="js/financials.js?v=2026.12.07a"></script>
+<script src="js/importer.js?v=2026.12.07a"></script>
+<script src="js/mail.js?v=2026.12.07a"></script>
+<script src="js/signing.js?v=2026.12.07a"></script>
+<script src="js/activity.js?v=2026.12.07a"></script>
+<script src="js/app.js?v=2026.12.07a"></script>
 </body>
 </html>
