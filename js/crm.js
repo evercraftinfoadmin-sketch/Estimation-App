@@ -89,7 +89,8 @@ function normalizeProject(p){
     prospectStatus:PROSPECT_STATUSES.some(s=>s.key===p.prospectStatus) ? p.prospectStatus : "needs_action",
     scheduledDate:String(p.scheduledDate ?? ""),
     scheduledTime:/^([01]\d|2[0-3]):[0-5]\d$/.test(p.scheduledTime) ? p.scheduledTime : "",
-    scheduledEndDate:p.scheduledEndDate && p.scheduledEndDate>=String(p.scheduledDate ?? "") ? String(p.scheduledEndDate) : "",
+    // An end date needs a start date on or before it.
+    scheduledEndDate:p.scheduledDate && p.scheduledEndDate && String(p.scheduledEndDate)>=String(p.scheduledDate) ? String(p.scheduledEndDate) : "",
     estimateVisitDate:/^\d{4}-\d{2}-\d{2}$/.test(p.estimateVisitDate) ? p.estimateVisitDate : "",
     estimateVisitTime:/^([01]\d|2[0-3]):[0-5]\d$/.test(p.estimateVisitTime) ? p.estimateVisitTime : "",
     canceled:!!p.canceled,
@@ -108,9 +109,17 @@ function normalizeProject(p){
     // The Financial Dashboard's records (js/finance.js). Only present when the project has some,
     // so projects without financial data keep exactly the shape they had (no needless cloud upload).
     ...financeField(p.finance),
-    createdAt:p.createdAt || nowISO(),
-    updatedAt:p.updatedAt || p.createdAt || nowISO()
+    createdAt:isoTime(p.createdAt) || nowISO(),
+    updatedAt:isoTime(p.updatedAt) || isoTime(p.createdAt) || nowISO()
   };
+}
+
+// A stored time as an ISO string ("" when missing or unreadable). Old or imported data can hold
+// a number (milliseconds) instead, which the board would otherwise fail to show.
+function isoTime(v){
+  if(typeof v==="string") return v;
+  if(typeof v==="number" && Number.isFinite(v)){ const d=new Date(v); if(!isNaN(d)) return d.toISOString(); }
+  return "";
 }
 
 // Materials bought for a job: item, store, quantity and price per unit. The Financial Dashboard
@@ -180,10 +189,12 @@ function taskProgress(project, stage){
 
 /* ---------- Estimate ↔ CRM ---------- */
 
+// For an estimate with options, the furthest option counts (one signed option = quote accepted).
 function prospectStatusForEstimate(est){
   if(!est) return "needs_action";
-  if(est.status==="accepted") return "quote_accepted";
-  if(est.status==="sent") return "quote_sent";
+  const statuses=(est.optionGroup ? estimateOptions(est) : [est]).map(e=>e.status);
+  if(statuses.includes("accepted")) return "quote_accepted";
+  if(statuses.includes("sent")) return "quote_sent";
   return "needs_action";
 }
 
@@ -261,12 +272,17 @@ function unlinkEstimateFromProjects(estimateId){
   if(changed) saveProjects(list);
 }
 
-// Estimate status "sent"/"accepted" updates the quote status of a linked prospect.
+// After an estimate's status changes, its CRM project follows:
+// - a lead whose estimate is sent or accepted becomes a prospect ("Quote sent" / "Quote accepted");
+// - a prospect's quote status follows the estimate (back to Draft or declined: "needs action").
+// Projects further on (Client / Job and later) are never moved back.
 function syncProjectFromEstimateStatus(est){
   if(isChangeOrder(est)) return;
   const p=loadProjects().find(x=>x.id===est.crmProjectId || x.estimateId===est.id);
-  if(!p || p.stage!=="prospect") return;
-  if(est.status==="sent" || est.status==="accepted") updateProject(p.id,{prospectStatus:prospectStatusForEstimate(est)});
+  if(!p) return;
+  const prospectStatus=prospectStatusForEstimate(est);
+  if(p.stage==="lead" && prospectStatus!=="needs_action") updateProject(p.id,{stage:"prospect",prospectStatus});
+  else if(p.stage==="prospect" && p.prospectStatus!==prospectStatus) updateProject(p.id,{prospectStatus});
 }
 
 // From a saved estimate: opens its CRM project, or creates one. Never creates duplicates.
@@ -295,7 +311,7 @@ function createOrOpenCrmFromEstimate(estimateId){
       ...normalizeAddressFields(est),
       estimateId:est.id,
       estimateNumber:est.estimateNumber,
-      estimateTotal:est.customerTotal,
+      estimateTotal:projectTotalFor(est), // with its approved change orders
       stage:quoted ? "prospect" : "lead",
       prospectStatus:prospectStatusForEstimate(est)
     });
@@ -709,6 +725,11 @@ function saveProjectForm(){
     followUpNotes:$("pmFollowUpNotes").value.trim(),
     followUpCompleted:$("pmFollowUpCompleted").checked
   };
+  if(data.scheduledEndDate && !data.scheduledDate){
+    alert("Please enter the scheduled start date, or clear the end date.");
+    $("pmScheduledDate").focus();
+    return;
+  }
   if(data.scheduledEndDate && data.scheduledEndDate<data.scheduledDate){
     alert("The end date is before the scheduled start date.");
     $("pmScheduledEnd").focus();
@@ -724,6 +745,13 @@ function saveProjectForm(){
   if(links.error){ alert(links.error); return; }
   data.client_id=links.client_id;
   data.propertyId=links.propertyId;
+
+  // Lead → Prospect in the stage list: the quote status comes from the estimate, as with the
+  // card's "Move to Prospect" button, unless it was changed in the form.
+  const current=EDITING_PROJECT_ID ? getProject(EDITING_PROJECT_ID) : null;
+  if(current && current.stage==="lead" && data.stage==="prospect" && data.prospectStatus===current.prospectStatus){
+    data.prospectStatus=prospectStatusForEstimate(getEstimate(current.estimateId));
+  }
 
   let saved;
   if(EDITING_PROJECT_ID){

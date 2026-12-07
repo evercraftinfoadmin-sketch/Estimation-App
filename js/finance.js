@@ -1091,7 +1091,12 @@ function submitFinanceForm(){
     const empty=ftype==="money" ? !(amount(raw[k])>0) : !String(raw[k] || "").trim();
     if(empty){ alert(`Please enter ${label.replace(/\s*\(\$\)/,"").toLowerCase()}.`); if(el) el.focus(); return; }
   }
+  // Amounts and quantities are never negative (a typo like "-3" is refused, not silently made 0).
+  for(const [k,label,ftype] of fields){
+    if((ftype==="number" || ftype==="money") && num(raw[k])<0){ alert(`${label.replace(/\s*\(\$\)/,"")} cannot be negative.`); const el=$("finF_"+k); if(el) el.focus(); return; }
+  }
   if(type==="labor"){
+    if(raw.payments.some(x=>num(x.amount)<0)){ alert("A payment amount cannot be negative."); return; }
     if(raw.payments.some(x=>x.amount!=="" && !(amount(x.amount)>0))){ alert("A payment amount must be more than $0."); return; }
     raw.payments=raw.payments.filter(x=>amount(x.amount)>0).map(x=>({...x, date:x.date || localISODate()}));
   }
