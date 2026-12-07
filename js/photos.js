@@ -1,6 +1,7 @@
 "use strict";
 
-/* Photos for CRM projects (job photos, before / after, reports).
+/* Photos for CRM projects (job photos, before / after, reports), and the attachments of the
+   Financial Dashboard's records (owner "fin:<projectId>:<recordId>", js/finance.js).
    Photos are too large for localStorage, so they live in IndexedDB
    (database "constructionEstimatorPhotos", store "photos"):
    {id, owner:"project:<id>", name, caption, blob, width, height, createdAt}
@@ -99,7 +100,9 @@ async function cleanupOrphanPhotos(){
     for(const owner of Object.keys(counts)){
       const i=owner.indexOf(":");
       const type=owner.slice(0,i), id=owner.slice(i+1);
-      if(!(type==="project" && projects.has(id))) await deleteOwnerPhotos(type,id);
+      // "fin:<projectId>:<recordId>": attachments of the Financial Dashboard (js/finance.js).
+      const projectId=type==="fin" ? id.split(":")[0] : id;
+      if(!((type==="project" || type==="fin") && projects.has(projectId))) await deleteOwnerPhotos(type,id);
     }
   }catch(e){ /* photos unavailable */ }
 }

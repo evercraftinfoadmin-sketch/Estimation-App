@@ -60,6 +60,27 @@ reports; with captions). A project can create an estimate pre-filled with the
 client, and a saved estimate can create (or open) its single CRM project. The estimate stays the
 source of truth for pricing.
 
+**Financial Dashboard** (tab **💰 Financial Dashboard** in every CRM project window): the money of
+one job in one place. See [docs/FINANCIAL_DASHBOARD.md](docs/FINANCIAL_DASHBOARD.md).
+- 13 figures at the top: total revenue, original contract, approved additional work, materials, labor,
+  basic expenses, unexpected expenses, rework, total costs, net profit, profit margin, outstanding client
+  payments and unpaid payroll.
+- Sections where records are added, edited and deleted without leaving the window (saved right away):
+  **Materials** (supplier, qty, unit, unit price, purchase date, paid / not paid), **Labor & Payroll**
+  (hours × rate or fixed pay, payment history, Paid / Partially Paid / Unpaid), **Basic Expenses**
+  (transportation, fuel, equipment rental, parking, delivery, disposal, permits, other), **Unexpected
+  Expenses**, **Rework** and **Additional Work** (Proposed / Approved / Completed / Paid).
+- Revenue = original contract + approved additional work; costs = materials + labor + basic + unexpected +
+  rework; net profit and margin follow. Proposed work never counts until it is approved.
+- Nothing is typed twice: the contract comes from the linked estimate, accepted change orders are
+  approved additional work automatically, and invoices / client payments come from the project's invoices.
+- Cash flow (invoiced, collected, receivables, paid expenses) is kept apart from profitability (revenue,
+  accrued expenses, unpaid payroll, net profit). **Estimate vs actual** compares a planned budget with the
+  actual costs and highlights overruns and savings; an expense breakdown shows each category's share.
+- Filters (date, category, employee / supplier, payment status), a transaction history, and receipt /
+  invoice / photo / document attachments (kept in this browser, like project photos).
+- The CRM card shows the job's profit ("💰 Profit $X · Y%").
+
 **Settings**: company details (phone, email, license #), default markup, sales tax, what the tax applies to,
 the next estimate #, and the **Terms & Conditions** that are added to every estimate PDF and email.
 
@@ -111,6 +132,9 @@ With shared cloud data, each Base44 app keeps its own copy of these keys (`…@<
 sign-in (`base44_access_token@<app id>`), sync bookkeeping (`constructionEstimatorCloudMeta@…`) and
 conflict copies (`constructionEstimatorCloudConflicts@…`); see docs/BASE44_SETUP.md.
 
+CRM projects also keep their Financial Dashboard records in `finance` (only when there are some; see
+docs/FINANCIAL_DASHBOARD.md). Their attachments are stored with the photos (owner `fin:<project>:<record>`).
+
 CRM photos are stored in the browser's IndexedDB (database `constructionEstimatorPhotos`),
 resized to at most 1600 px as JPEG.
 
@@ -129,6 +153,7 @@ js/services.js      services database & Services page
 js/estimates.js     Estimate Builder, Saved Estimates, Print/PDF, Email
 js/changeorders.js  change orders: numbering, credits, contract total, CRM / invoice / signing pieces
 js/crm.js           CRM pipeline and Estimate ↔ CRM links
+js/finance.js       Financial Dashboard tab of a CRM project (records, calculations, filters, attachments)
 js/photos.js        CRM project photos (IndexedDB, resizing, gallery)
 js/cloud.js         shared cloud data: Base44 sign-in and sync (off without an app id)
 js/importer.js      CSV / Excel import, backup export & restore

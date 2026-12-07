@@ -115,24 +115,25 @@ function ok(cond, name) { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 
   let bob = await proj('Bob Stone');
   ok(bob.scheduledDate === '2026-12-20' && bob.scheduledEndDate === '2026-12-22' && bob.assignedTechnician === 'Mike' && bob.notes === 'Gate code 1234', 'form: dates, technician (trimmed) and notes are saved');
 
-  // materials
+  // materials (added in the Financial Dashboard tab, saved right away)
   await card('Bob Stone').locator('[data-action=open]').click();
-  await p.locator('#pmMaterialRows tr').last().locator('.mat-name').fill('Paint 5 gal');
-  await p.locator('#pmMaterialRows tr').last().locator('.mat-qty').fill('2');
-  await p.locator('#pmMaterialRows tr').last().locator('.mat-price').fill('150');
-  await p.click('#pmMaterials [data-mat-action=add]');
-  await p.locator('#pmMaterialRows tr').last().locator('.mat-name').fill('Tape');
-  await p.locator('#pmMaterialRows tr').last().locator('.mat-qty').fill('-3');
-  await p.locator('#pmMaterialRows tr').last().locator('.mat-price').fill('4');
-  await p.click('#pmMaterials [data-mat-action=add]'); // stays blank
-  ok(await p.textContent('#pmMaterialsTotal') === '$300.00', 'materials: the total is 2 × $150, a negative quantity counts as 0');
-  await p.click('#projectForm button[type=submit]');
-  ok(await p.evaluate(() => $('projectModal').classList.contains('open') && !$('projectForm').checkValidity()) && (await proj('Bob Stone')).materials.length === 0, 'materials: a negative quantity is refused by the form');
-  await p.locator('#pmMaterialRows tr').nth(1).locator('.mat-qty').fill('3');
-  ok(await p.textContent('#pmMaterialsTotal') === '$312.00', 'materials: the total updates while typing (2 × $150 + 3 × $4)');
+  await p.click('#pmMaterials [data-pm-action=open-materials]');
+  const addMat = async (name, qty, price) => {
+    await p.click('#pmFinancePane [data-fin-add=materials]');
+    await p.fill('#finF_name', name); await p.fill('#finF_qty', qty); await p.fill('#finF_unitPrice', price);
+    await p.click('#finFormSave');
+  };
+  await addMat('Paint 5 gal', '2', '150');
+  await addMat('Tape', '-3', '4');
+  ok(dialogs.at(-1).includes('cannot be negative') && await p.isVisible('#finModal') && (await proj('Bob Stone')).materials.length === 1, 'materials: a negative quantity is refused by the form');
+  await p.fill('#finF_qty', '3');
+  ok(await p.textContent('#finFormTotal') === '$12.00', 'materials: the line total updates while typing (3 × $4)');
+  await p.click('#finFormSave');
+  await p.click('#pmTabDetails');
+  ok(await p.textContent('#pmMaterialsTotal') === '$312.00', 'materials: the total is 2 × $150 + 3 × $4');
   await p.click('#projectForm button[type=submit]');
   bob = await proj('Bob Stone');
-  ok(bob.materials.length === 2 && bob.materials[1].qty === 3, 'materials: blank rows are not saved');
+  ok(bob.materials.length === 2 && bob.materials[1].qty === 3, 'materials: saved with the project; saving the project keeps them');
   ok((await card('Bob Stone').innerText()).includes('Materials $312.00'), 'card: shows the materials total');
   ok(bob.tasks.length === 11 && bob.tasks.every(t => !t.done), 'form: saving keeps the 11 checklist tasks');
 

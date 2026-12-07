@@ -356,26 +356,35 @@ const money = n => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigi
   await tomCard().locator('[data-action=payment-status]').selectOption('deposit');
   ok((await projects()).find(x => x.id === tom.id).paymentStatus === 'deposit' && await tomCard().locator('[data-action=payment-status]').inputValue() === 'deposit', 'payment: status set from the card is saved');
   await tomCard().locator('[data-action=open]').click();
-  ok(await v('#pmPaymentStatus') === 'deposit' && await p.locator('#pmMaterialRows tr').count() === 1 && await t('#pmMaterialsTotal') === '$0.00', 'materials: the project window shows the payment status and an empty materials row');
-  const row = n => p.locator('#pmMaterialRows tr').nth(n);
-  await row(0).locator('.mat-name').fill('SW Duration 5 gal'); await row(0).locator('.mat-store').fill('Sherwin-Williams');
-  await row(0).locator('.mat-qty').fill('3'); await row(0).locator('.mat-price').fill('78.50');
-  await p.click('#pmMaterials [data-mat-action=add]');
-  await row(1).locator('.mat-name').fill('Tape'); await row(1).locator('.mat-qty').fill('4'); await row(1).locator('.mat-price').fill('6.25');
-  await p.click('#pmMaterials [data-mat-action=add]');
-  await row(2).locator('.mat-name').fill('Remove me'); await row(2).locator('.mat-qty').fill('1'); await row(2).locator('.mat-price').fill('1000');
-  ok(await t('#pmMaterialsTotal') === '$1,260.50' && (await row(0).locator('.mat-total').textContent()) === '$235.50', 'materials: line totals and the materials total update while typing');
-  await row(2).locator('[data-mat-action=remove]').click();
+  ok(await v('#pmPaymentStatus') === 'deposit' && await t('#pmMaterialsTotal') === '$0.00' && await t('#pmMaterialsCount') === '0 purchases', 'materials: the project window shows the payment status and an empty materials summary');
+  // Materials are added in the Financial Dashboard tab (saved right away).
+  await p.click('#pmMaterials [data-pm-action=open-materials]');
+  ok(await p.isVisible('#pmFinancePane') && await p.isHidden('#pmDetailsPane'), 'materials: "Manage materials" opens the Financial Dashboard tab');
+  async function addMaterial(name, store, qty, price) {
+    await p.click('#pmFinancePane [data-fin-add=materials]');
+    await p.fill('#finF_name', name); if (store) await p.fill('#finF_store', store);
+    await p.fill('#finF_qty', String(qty)); await p.fill('#finF_unitPrice', String(price));
+    const total = await t('#finFormTotal');
+    await p.click('#finFormSave');
+    return total;
+  }
+  ok(await addMaterial('SW Duration 5 gal', 'Sherwin-Williams', 3, '78.50') === '$235.50', 'materials: the line total is worked out while typing');
+  await addMaterial('Tape', '', 4, '6.25');
+  await addMaterial('Remove me', '', 1, 1000);
+  const finText = () => p.innerText('[data-fin-sec=materials] .fin-sec-sum');
+  ok((await finText()).includes('$1,260.50'), 'materials: the materials total follows every purchase');
+  await p.locator('[data-fin-sec=materials] tr', { hasText: 'Remove me' }).locator('[data-fin-delete]').click();
   const jobTotal = (await projects()).find(x => x.id === tom.id).estimateTotal;
   const fmt = n => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  ok(await t('#pmMaterialsTotal') === '$260.50' && await t('#pmMaterialsLeft') === fmt(jobTotal - 260.5), 'materials: removing a line updates the total; "left after materials" = job total − materials');
+  await p.click('#pmTabDetails');
+  ok(await t('#pmMaterialsTotal') === '$260.50' && await t('#pmMaterialsLeft') === fmt(jobTotal - 260.5), 'materials: deleting a purchase updates the total; "left after materials" = job total − materials');
   await p.selectOption('#pmPaymentStatus', 'paid');
   await p.click('#projectForm button[type=submit]');
   tp = (await projects()).find(x => x.id === tom.id);
-  ok(tp.paymentStatus === 'paid' && tp.materials.length === 2 && tp.materials[0].name === 'SW Duration 5 gal' && tp.materials[0].store === 'Sherwin-Williams' && tp.materials[0].qty === 3 && tp.materials[0].unitPrice === 78.5, 'materials: saved with the project (item, store, qty, price) together with the payment status');
+  ok(tp.paymentStatus === 'paid' && tp.materials.length === 2 && tp.materials[0].name === 'SW Duration 5 gal' && tp.materials[0].store === 'Sherwin-Williams' && tp.materials[0].qty === 3 && tp.materials[0].unitPrice === 78.5, 'materials: saved with the project (item, store, qty, price); saving the project keeps them, with the payment status');
   ok((await tomCard().locator('[data-action=materials]').textContent()).includes('$260.50') && await tomCard().locator('[data-action=payment-status]').inputValue() === 'paid', 'materials: the card shows the materials total and "Paid in full"');
   await tomCard().locator('[data-action=materials]').click();
-  ok(await p.isVisible('#projectModal') && await p.locator('#pmMaterialRows tr').count() === 2, 'materials: clicking the card line opens the job with its materials');
+  ok(await p.isVisible('#projectModal') && await p.isVisible('#pmFinancePane') && await p.locator('[data-fin-sec=materials] tbody tr[data-fin-row]').count() === 2, 'materials: clicking the card line opens the job\'s Financial Dashboard with its materials');
   await p.click('#projectModal [data-close=projectModal]');
 
   // ---------- 34–35. Reload CRM ----------

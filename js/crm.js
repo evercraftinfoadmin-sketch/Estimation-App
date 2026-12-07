@@ -106,6 +106,9 @@ function normalizeProject(p){
     signatures:normalizeSignatures(p.signatures),
     paymentStatus:PAYMENT_STATUSES.some(s=>s.key===p.paymentStatus) ? p.paymentStatus : "not_paid",
     materials:normalizeMaterials(p.materials),
+    // The Financial Dashboard's records (js/finance.js). Only present when the project has some,
+    // so projects without financial data keep exactly the shape they had (no needless cloud upload).
+    ...financeField(p.finance),
     createdAt:isoTime(p.createdAt) || nowISO(),
     updatedAt:isoTime(p.updatedAt) || isoTime(p.createdAt) || nowISO()
   };
@@ -119,15 +122,28 @@ function isoTime(v){
   return "";
 }
 
-// Materials bought for a job: item, store, quantity and price per unit.
+// Materials bought for a job: item, store, quantity and price per unit. The Financial Dashboard
+// (js/finance.js) adds unit, purchase date, notes and "not paid yet"; those keys are only stored
+// when they are set, so older materials keep exactly the shape they had.
 function normalizeMaterials(list){
-  return (Array.isArray(list) ? list : []).filter(m=>m && typeof m==="object").map(m=>({
-    id:String(m.id || uid("mat")),
-    name:String(m.name ?? ""),
-    store:String(m.store ?? ""),
-    qty:round2(amount(m.qty)),
-    unitPrice:round2(amount(m.unitPrice))
-  })).filter(m=>m.name || m.qty || m.unitPrice);
+  return (Array.isArray(list) ? list : []).filter(m=>m && typeof m==="object").map(m=>{
+    const out={
+      id:String(m.id || uid("mat")),
+      name:String(m.name ?? ""),
+      store:String(m.store ?? ""),
+      qty:round2(amount(m.qty)),
+      unitPrice:round2(amount(m.unitPrice))
+    };
+    const unit=String(m.unit ?? "").trim();
+    if(unit) out.unit=unit;
+    if(/^\d{4}-\d{2}-\d{2}$/.test(m.date)) out.date=m.date;
+    const notes=String(m.notes ?? "").trim();
+    if(notes) out.notes=notes;
+    if(m.unpaid) out.unpaid=true;
+    if(m.createdAt) out.createdAt=String(m.createdAt);
+    if(m.updatedAt) out.updatedAt=String(m.updatedAt);
+    return out;
+  }).filter(m=>m.name || m.qty || m.unitPrice);
 }
 
 function materialLineTotal(m){ return round2(amount(m.qty)*amount(m.unitPrice)); }
@@ -404,7 +420,10 @@ function deleteProject(id){
   queueCalendarRemoval(p);
   // With shared cloud data the project can come back (e.g. changed by someone else meanwhile),
   // so its photos stay on this device; without a cloud they are deleted with the project.
-  if(!(typeof cloudActive==="function" && cloudActive())) deleteOwnerPhotos("project",id);
+  if(!(typeof cloudActive==="function" && cloudActive())){
+    deleteOwnerPhotos("project",id);
+    deleteFinanceAttachmentsOfProject(id).catch(()=>{});
+  }
 
   const estimates=loadEstimates();
   let changed=false;
@@ -515,6 +534,7 @@ function renderCard(p){
         </select>
       </div>
       ${p.materials.length ? `<button type="button" class="kcard-materials" data-action="materials">🧱 Materials <b>${money(materialsTotal(p.materials))}</b>${p.estimateTotal?` · left ${money(p.estimateTotal-materialsTotal(p.materials))}`:""}</button>` : ""}
+      ${financeCardLine(p)}
       ${body}
       <div class="kcard-actions">${actions}</div>
     </article>`;
@@ -578,7 +598,8 @@ function handleCrmBoard(event){
     open:()=>openProjectModal(id),
     map:()=>openAddressMap(getProject(id)),
     photos:()=>{ openProjectModal(id); $("pmPhotos").scrollIntoView({block:"center"}); },
-    materials:()=>{ openProjectModal(id); $("pmMaterials").scrollIntoView({block:"center"}); },
+    materials:()=>openProjectModal(id,"finance:materials"),
+    finance:()=>openProjectModal(id,"finance"),
     edit:()=>openProjectModal(id,"pmClientName"),
     estimate:()=>createEstimateFromProject(id),
     "open-estimate":()=>openProjectEstimate(id),
@@ -617,7 +638,7 @@ function openProjectModal(id, focusField, prefill){
   $("pmProspectStatus").value=p.prospectStatus;
   $("pmPaymentStatus").value=p.paymentStatus;
   PM_JOB_TOTAL=p.estimateTotal;
-  renderMaterialRows(p.materials.length ? p.materials : [blankMaterial()]);
+  updateMaterialTotals(p.materials);
   $("pmScheduledDate").value=p.scheduledDate;
   $("pmScheduledTime").value=p.scheduledTime;
   $("pmScheduledEnd").value=p.scheduledEndDate;
@@ -652,63 +673,27 @@ function openProjectModal(id, focusField, prefill){
   renderProjectHistory(id ? p.id : "");
 
   openModal("projectModal");
+  // "finance" / "finance:<section>" opens the Financial Dashboard tab (at that section).
+  if(focusField && String(focusField).startsWith("finance")){
+    showProjectTab("finance",String(focusField).split(":")[1] || "");
+    return;
+  }
+  showProjectTab("details");
   (focusField ? $(focusField) : $("pmClientName")).focus();
 }
 
-/* ---------- Materials (project modal) ---------- */
+/* ---------- Materials (project modal) ----------
+   Materials are added, edited and deleted in the Financial Dashboard tab (js/finance.js), which
+   saves each purchase right away. The Project tab shows their summary. */
 
 let PM_JOB_TOTAL = 0;
 
-function blankMaterial(){ return {id:uid("mat"),name:"",store:"",qty:"",unitPrice:""}; }
-
-function materialRowHtml(m){
-  const v=x=>escapeHtml(String(x ?? ""));
-  return `<tr data-mat="${v(m.id)}">
-    <td data-label="Item"><input type="text" class="mat-name" value="${v(m.name)}" placeholder="e.g. SW Duration 5 gal" aria-label="Material"></td>
-    <td data-label="Store"><input type="text" class="mat-store" value="${v(m.store)}" placeholder="Home Depot" aria-label="Store"></td>
-    <td data-label="Qty"><input type="number" class="mat-qty" value="${v(m.qty)}" min="0" step="any" inputmode="decimal" aria-label="Quantity"></td>
-    <td data-label="Unit price"><input type="number" class="mat-price" value="${v(m.unitPrice)}" min="0" step="0.01" inputmode="decimal" aria-label="Price per unit"></td>
-    <td data-label="Total" class="num mat-total">${money(materialLineTotal(m))}</td>
-    <td><button type="button" class="btn-icon" data-mat-action="remove" aria-label="Remove material">✕</button></td>
-  </tr>`;
-}
-
-function renderMaterialRows(list){
-  $("pmMaterialRows").innerHTML=list.map(materialRowHtml).join("");
-  updateMaterialTotals();
-}
-
-function readMaterialRows(){
-  return normalizeMaterials([...$("pmMaterialRows").querySelectorAll("tr[data-mat]")].map(tr=>({
-    id:tr.dataset.mat,
-    name:tr.querySelector(".mat-name").value.trim(),
-    store:tr.querySelector(".mat-store").value.trim(),
-    qty:tr.querySelector(".mat-qty").value,
-    unitPrice:tr.querySelector(".mat-price").value
-  })));
-}
-
-function updateMaterialTotals(){
-  $("pmMaterialRows").querySelectorAll("tr[data-mat]").forEach(tr=>{
-    tr.querySelector(".mat-total").textContent=money(materialLineTotal({qty:tr.querySelector(".mat-qty").value,unitPrice:tr.querySelector(".mat-price").value}));
-  });
-  const total=materialsTotal(readMaterialRows());
+function updateMaterialTotals(list){
+  const total=materialsTotal(list || []);
   $("pmMaterialsTotal").textContent=money(total);
+  $("pmMaterialsCount").textContent=`${(list || []).length} purchase${(list || []).length===1?"":"s"}`;
   $("pmMaterialsJob").textContent=PM_JOB_TOTAL ? money(PM_JOB_TOTAL) : "No estimate";
   $("pmMaterialsLeft").textContent=PM_JOB_TOTAL ? money(PM_JOB_TOTAL-total) : "—";
-}
-
-function handleMaterialsClick(event){
-  const el=event.target.closest("[data-mat-action]");
-  if(!el) return;
-  if(el.dataset.matAction==="add"){
-    $("pmMaterialRows").insertAdjacentHTML("beforeend",materialRowHtml(blankMaterial()));
-    $("pmMaterialRows").lastElementChild.querySelector(".mat-name").focus();
-  }else if(el.dataset.matAction==="remove"){
-    el.closest("tr").remove();
-    if(!$("pmMaterialRows").children.length) renderMaterialRows([blankMaterial()]);
-  }
-  updateMaterialTotals();
 }
 
 function readProjectChecklist(){
@@ -726,7 +711,6 @@ function saveProjectForm(){
     folder:$("pmFolder").value,
     prospectStatus:$("pmProspectStatus").value,
     paymentStatus:$("pmPaymentStatus").value,
-    materials:readMaterialRows(),
     scheduledDate:$("pmScheduledDate").value,
     scheduledTime:$("pmScheduledTime").value,
     scheduledEndDate:$("pmScheduledEnd").value,
@@ -797,6 +781,7 @@ function handleProjectModalClick(event){
   else if(el.dataset.pmAction==="make-invoice"){ const p=getProject(EDITING_PROJECT_ID); if(p && p.estimateId){ closeModal("projectModal"); if(!makeInvoiceForEstimate(p.estimateId)) openProjectModal(p.id); } }
   else if(el.dataset.pmAction==="open-co"){ closeModal("projectModal"); openEstimate(el.dataset.id); }
   else if(el.dataset.pmAction==="calendar-sync") syncProjectCalendarNow(EDITING_PROJECT_ID);
+  else if(el.dataset.pmAction==="open-materials") showProjectTab("finance","materials");
 }
 
 function handleProjectModalChange(event){
