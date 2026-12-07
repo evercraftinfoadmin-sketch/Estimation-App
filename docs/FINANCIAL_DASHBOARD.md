@@ -8,6 +8,20 @@ rework happen, and the actual net profit and margin.
 Open it from the project window's tab, from the **💰 Profit** line on a CRM card, or from the
 **🧱 Materials** line on a card (opens the Materials section). A new lead must be saved first.
 
+## 💰 Financials page (menu)
+
+The **💰 Financials** item in the top menu shows every project at once:
+- company totals: revenue, costs, net profit, margin, collected from clients, outstanding client payments,
+  unpaid payroll, unexpected + rework losses (with how many jobs lose money or are over budget);
+- where the money goes (costs by category across the projects shown);
+- one row per project: stage, revenue, costs, net profit, margin, collected, client owes, unpaid payroll,
+  budget (over / under the planned budget), plus a totals row;
+- search, stage filter (default: jobs, plus any project with costs recorded), "show only" (losing money,
+  over budget, client still owes, unpaid payroll), sorting, and **⬇ Export CSV**.
+
+Click a row (or **Open**) to open that project's Financial Dashboard tab. The page uses the same
+calculation as the tab, so the numbers always match.
+
 ## What is on the tab
 
 1. **13 figures (KPI cards):** Total Project Revenue, Original Contract Value, Approved Additional

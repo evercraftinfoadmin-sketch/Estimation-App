@@ -1125,6 +1125,7 @@ function afterFinanceChange(message){
     if(!$("pmFinancePane").hidden) renderFinanceDashboard();
   }
   renderCrmBoard();
+  if(typeof renderFinancialsPage==="function" && !$("page-financials").hidden) renderFinancialsPage();
   if(message) showToast(message);
 }
 
