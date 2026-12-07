@@ -168,6 +168,42 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   const bars=await p.locator('[data-fin-break]').allInnerTexts();
   ok(bars.length===5 && bars[1].includes('$2,200.00') && bars[1].includes('57.1%'),'expense breakdown with % of total costs (labor 57.14 %)');
 
+  // ---------- 💵 Client payments (money received) ----------
+  const paySec=()=>sec('payments');
+  ok(await paySec().isVisible() && (await paySec().locator('tbody tr').count())===2,'💵 Client Payments section lists what was received ($4,000 on the invoice + $400 extra work)');
+  ok(await p.locator('#pmFinancePane .fin-quick [data-fin-pay-new]').isVisible(),'"Record client payment" button at the top of the dashboard');
+  await paySec().locator('[data-fin-pay-new]').click();
+  ok(await p.isVisible('#finModal') && (await p.locator('#finPayWhere option:checked').innerText()).includes('INV-'),'the payment form opens on the invoice that still has a balance');
+  await p.fill('#finPayAmount','1000'); await p.fill('#finPayDate','2026-11-20'); await p.selectOption('#finPayMethod','Zelle'); await p.fill('#finPayNote','TEST 2nd payment');
+  await p.click('#finFormSave');
+  s=await summary();
+  let inv=await p.evaluate(()=>loadInvoices()[0]);
+  ok(s.collected===5400 && s.clientBalance===7000 && inv.paid===5000 && inv.balance===6500 && inv.payments.length===2,'a payment on the invoice: collected $5,400, the invoice itself is now paid $5,000 / balance $6,500 (Invoices page follows)');
+  // A deposit before there is an invoice for it
+  await paySec().locator('[data-fin-pay-new]').click();
+  await p.fill('#finPayAmount','500'); await p.selectOption('#finPayWhere',''); await p.fill('#finPayNote','TEST deposit');
+  await p.click('#finFormSave');
+  s=await summary();
+  ok(s.collected===5900 && s.projectPayments===500 && (await p.evaluate(()=>loadInvoices()[0].payments.length))===2,'a payment with "No invoice yet" is saved on the project: collected $5,900, invoice unchanged');
+  ok((await paySec().innerText()).includes('No invoice yet') && (await kpi('Outstanding Client Payments'))==='$6,500.00','it is listed as "No invoice yet"; outstanding $6,500');
+  // The same payment again asks first
+  dialogs.length=0; answer=false;
+  await paySec().locator('[data-fin-pay-new]').click();
+  await p.fill('#finPayAmount','500'); await p.selectOption('#finPayWhere',''); await p.click('#finFormSave');
+  answer=true;
+  ok(dialogs.some(d=>d.includes('already recorded')) && (await summary()).collected===5900,'recording the same payment twice asks first (no duplicate)');
+  await p.click('#finModal [data-fin-close]');
+  // Move the deposit onto the invoice
+  await paySec().locator('tr',{hasText:'TEST deposit'}).locator('[data-fin-pay-edit]').click();
+  ok(await p.inputValue('#finPayAmount')==='500','Edit opens the payment');
+  await p.selectOption('#finPayWhere',{index:0}); await p.click('#finFormSave');
+  s=await summary(); inv=await p.evaluate(()=>loadInvoices()[0]);
+  ok(s.collected===5900 && s.projectPayments===0 && inv.paid===5500 && inv.payments.length===3,'Edit → Recorded on the invoice moves the deposit (no double counting): invoice paid $5,500');
+  // Delete both test payments: back to the hand-checked numbers
+  for(const note of ['TEST deposit','TEST 2nd payment']) await paySec().locator('tr',{hasText:note}).locator('[data-fin-pay-delete]').click();
+  s=await summary(); inv=await p.evaluate(()=>loadInvoices()[0]);
+  ok(s.collected===4400 && s.clientBalance===8000 && inv.paid===4000 && inv.payments.length===1,'Delete removes a payment from its invoice / project');
+
   // ---------- Estimate vs actual ----------
   ok((await p.innerText('.fin-eva')).includes('Revenue') && (await p.locator('.fin-hint').count())===1,'estimate vs actual table, with a hint until a plan is entered');
   await p.click('[data-fin-action=plan]');
@@ -268,7 +304,7 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
 
   // ---------- History, reload, cloud, other projects ----------
   const acts=await p.evaluate(()=>loadActivity().filter(a=>a.projectId===loadProjects()[0].id).map(a=>a.title));
-  ok(acts.some(t=>t==='Labor entry added: John Smith · Hang drywall') && acts.some(t=>t.startsWith('Payroll payment: $1,000.00 to John Smith')) && acts.some(t=>t.startsWith('Expense deleted: Parking')) && acts.includes('Planned budget updated'),'the lead\'s history records financial changes');
+  ok(acts.some(t=>t==='Labor entry added: John Smith · Hang drywall') && acts.some(t=>t.startsWith('Payroll payment: $1,000.00 to John Smith')) && acts.some(t=>t.startsWith('Expense deleted: Parking')) && acts.includes('Planned budget updated') && acts.includes('Client payment received: $500.00') && acts.includes('Client payment deleted: $500.00'),'the lead\'s history records financial changes');
   await p.reload();
   await p.evaluate(id=>openProjectModal(id,'finance'),pr.id);
   ok(await kpi('Net Profit')==='$8,450.00' && await kpi('Unpaid Payroll')==='$400.00','everything persists after reload');
@@ -316,7 +352,7 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   await p.setViewportSize({width:1360,height:1000});
   await p.evaluate(()=>closeModal('projectModal'));
   // A second job, without an estimate, losing money: contract $1,000, costs $1,500 (payroll unpaid).
-  await p.evaluate(()=>{ const l=readStore(STORAGE_KEYS.crm,[]); l.push({id:'crm-loss',clientName:'TEST Losing Job',stage:'started',
+  await p.evaluate(()=>{ const l=readStore(STORAGE_KEYS.crm,[]); l.push({id:'crm-loss',clientName:'TEST Losing Job',stage:'completed',
     finance:{contractValue:1000,labor:[{id:'l9',worker:'Sam',mode:'fixed',fixedAmount:1500}],plan:{labor:1200}},createdAt:'2026-11-01T00:00:00Z',updatedAt:'2026-11-01T00:00:00Z'});
     l.push({id:'crm-lead',clientName:'TEST Empty Lead',stage:'lead'}); localStorage.setItem(STORAGE_KEYS.crm,JSON.stringify(l)); });
   await p.click('#mainNav [data-page=financials]');
@@ -324,11 +360,15 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   const pageRows=()=>p.locator('#finPageBody tbody tr.fin-page-row');
   ok(await pageRows().count()===2,'jobs are listed; an empty lead is not');
   const pk=async label=>(await p.locator('#finPageBody .fin-kpi').filter({has:p.locator('.fin-kpi-label',{hasText:new RegExp('^'+label+'$')})}).locator('.fin-kpi-value').textContent()).trim();
-  ok(await pk('Total Revenue')==='$13,400.00' && await pk('Total Costs')==='$5,450.00' && await pk('Net Profit')==='$7,950.00','company totals: revenue $12,400 + $1,000, costs $3,950 + $1,500, profit $7,950');
+  ok(await pk('Revenue \\(completed\\)')==='$1,000.00' && await pk('Costs \\(completed\\)')==='$1,500.00' && await pk('Net Profit \\(completed\\)')==='-$500.00','profit counts only completed projects: the completed job $1,000 − $1,500 = -$500 (the open job is not in profit)');
+  ok((await pk('In Progress \\(not in profit\\)'))==='1 job' && (await p.innerText('#finPageBody')).includes('revenue $12,400.00'),'the job in progress is shown apart ("not in profit")');
+  ok(await pk('Collected from Clients')==='$4,400.00','cash collected counts all projects');
   ok(await pk('Unpaid Payroll')==='$1,900.00' && await pk('Outstanding Client Payments')==='$9,000.00','company totals: unpaid payroll $1,900, clients owe $9,000');
   const lossRow=p.locator('#finPageBody tr',{hasText:'TEST Losing Job'});
   ok((await lossRow.innerText()).includes('-$500.00') && (await lossRow.innerText()).includes('Over $300.00'),'a project row: net profit -$500, over budget by $300');
-  ok((await p.innerText('#finPageBody tfoot')).includes('$7,950.00'),'totals row');
+  const foot=await p.innerText('#finPageBody tfoot');
+  ok(foot.includes('Completed projects (1)') && foot.includes('-$500.00') && foot.includes('In progress (1)') && foot.includes('$8,450.00'),'totals rows: completed (in profit) and in progress apart');
+  ok((await lossRow.innerText()).includes('In profit') && (await p.locator('#finPageBody tr',{hasText:'TEST Finance Client'}).innerText()).includes('not in profit'),'each row says whether it counts in profit');
   await p.selectOption('#finPageShow','loss');
   ok(await pageRows().count()===1 && (await pageRows().first().innerText()).includes('TEST Losing Job'),'filter: losing money');
   await p.selectOption('#finPageShow','');
@@ -343,13 +383,13 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   const dl=p.waitForEvent('download');
   await p.click('#btnFinExport');
   const csv=fs.readFileSync(await (await dl).path(),'utf8');
-  ok(csv.includes('Net profit') && csv.includes('TEST Losing Job') && csv.includes('-500'),'Export CSV');
+  ok(csv.includes('Net profit') && csv.includes('Counted in profit') && csv.includes('TEST Losing Job') && csv.includes('-500'),'Export CSV');
   await lossRow.locator('[data-fin-open]').click();
   ok(await p.isVisible('#pmFinancePane') && (await p.textContent('#projectModalTitle'))==='TEST Losing Job','Open → that project\'s Financial Dashboard tab');
   await p.click('#pmFinancePane [data-fin-add=basic]');
   await p.fill('#finF_amount','100'); await p.click('#finFormSave');
   await p.evaluate(()=>closeModal('projectModal'));
-  ok(await pk('Total Costs')==='$5,550.00','a change in a project shows on the page when its window closes');
+  ok(await pk('Costs \\(completed\\)')==='$1,600.00','a change in a project shows on the page when its window closes');
   const m2=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await m2.goto(FILE);
   await m2.evaluate(list=>localStorage.setItem(STORAGE_KEYS.crm,JSON.stringify(list)),await p.evaluate(()=>readStore(STORAGE_KEYS.crm,[])));

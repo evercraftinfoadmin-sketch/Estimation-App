@@ -80,8 +80,11 @@ one job in one place. See [docs/FINANCIAL_DASHBOARD.md](docs/FINANCIAL_DASHBOARD
 - Filters (date, category, employee / supplier, payment status), a transaction history, and receipt /
   invoice / photo / document attachments (kept in this browser, like project photos).
 - The CRM card shows the job's profit ("💰 Profit $X · Y%").
+- **💵 Client Payments** on the dashboard: record money received from the client, on one of the job's
+  invoices (the invoice updates too) or as a deposit before the invoice exists.
 - The **💰 Financials** menu page lists every project's revenue, costs, profit, margin, client balance and
   unpaid payroll with company totals, filters and CSV export; a row opens that project's dashboard.
+  Profit counts only completed projects; jobs in progress are shown apart.
 
 **Settings**: company details (phone, email, license #), default markup, sales tax, what the tax applies to,
 the next estimate #, and the **Terms & Conditions** that are added to every estimate PDF and email.
