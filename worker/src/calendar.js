@@ -166,7 +166,8 @@ async function calendarRoutes(request, env, url, cors, h) {
     // The assigned team member changed: move the event to their calendar (keeps the same event).
     if (prevCalendarId && prevCalendarId !== calendarId) {
       const r = await api(at(prevCalendarId) + "/move?sendUpdates=none&destination=" + encodeURIComponent(calendarId), { method: "POST" });
-      if (!r.ok && r.status !== 404 && r.status !== 410) return h.json(await googleError(r, h), 502, cors);
+      // 400: Google would not move it (e.g. the new calendar already has it as an invitation): the update below sorts it out.
+      if (!r.ok && r.status !== 400 && r.status !== 404 && r.status !== 410) return h.json(await googleError(r, h), 502, cors);
     }
     const payload = JSON.stringify(built.event);
     // Update the project's event; if it does not exist yet, add it with the fixed id.
@@ -176,11 +177,39 @@ async function calendarRoutes(request, env, url, cors, h) {
       // 409: the id is taken by an event deleted earlier: bring that one back.
       if (r.status === 409) r = await api(at(calendarId) + "?sendUpdates=none", { method: "PUT", body: payload });
     }
+    // 400 "Cannot change the organizer of attendees copy": in this calendar the event is only an invitation
+    // (someone added this calendar as a guest of the CRM's event in Google Calendar, so the guest copy has
+    // the same id). Only the organizer's calendar can change it: update the event there and keep its guests.
+    if (r.status === 400) {
+      const fixed = await updateOrganizerCopy(api, at, calendarId, built.event, await r.clone().json().catch(() => ({})));
+      if (fixed) {
+        if (fixed.error) return h.json({ error: fixed.error, retry: false }, 502, cors);
+        r = fixed.response;
+      }
+    }
     if (!r.ok) return h.json(await googleError(r, h), 502, cors);
     const ev = await r.json().catch(() => ({}));
     return h.json({ ok: true, eventId: ev.id || eventId, calendarId, link: ev.htmlLink || "" }, 200, cors);
   }
   return h.json({ error: "Not found" }, 404, cors);
+}
+
+// The event in calendarId is a guest copy: update the organizer's event instead.
+// → null (not that problem), {response} (the organizer's answer) or {error}.
+async function updateOrganizerCopy(api, at, calendarId, event, answer) {
+  const reason = String((answer.error || {}).message || "");
+  if (!/organizer/i.test(reason)) return null;
+  const g = await api(at(calendarId));
+  const copy = g.ok ? await g.json().catch(() => ({})) : {};
+  const organizer = String((copy.organizer || {}).email || "");
+  const owner = String((copy.organizer || {}).displayName || organizer || "another calendar");
+  const stuck = `In this calendar the event is only an invitation from ${owner}, so the CRM cannot change it here. ` +
+    `In Google Calendar, open the event in ${owner}'s calendar and remove the guest (or delete that event), then press "Retry waiting syncs now".`;
+  if (!organizer || organizer === calendarId || !CAL_ID_RE.test(organizer)) return { error: stuck };
+  const { id, ...fields } = event; // PATCH: the guests the event has stay as they are
+  const r = await api(at(organizer) + "?sendUpdates=none", { method: "PATCH", body: JSON.stringify(fields) });
+  if (!r.ok) return { error: stuck };
+  return { response: r };
 }
 
 // What the CRM's Calendar page needs of one event.
