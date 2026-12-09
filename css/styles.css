@@ -421,6 +421,9 @@ a.btn{text-decoration:none}
 #addressModal,#propertyModal{z-index:105}
 #clientReportModal{z-index:105}
 .pm-match{background:#eff6ff;color:#1e40af;border-radius:8px;padding:8px 10px;margin:-4px 0 10px;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inv-client-pick{margin:6px 0 4px}
+.inv-client-row{display:flex;gap:8px;align-items:center}
+.inv-client-row input{flex:1}
 .pm-prop-row{display:flex;gap:8px;align-items:center}
 .pm-prop-row select{flex:1;min-width:0}
 .cl-prop{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Estimate Builder + CRM</title>
 <!-- Bump ?v= on every release so browsers/CDNs never mix old scripts with a new page. -->
-<link rel="stylesheet" href="css/styles.css?v=2026.12.09a">
+<link rel="stylesheet" href="css/styles.css?v=2026.12.09b">
 </head>
 <body>
 
@@ -847,6 +847,17 @@
   <form class="modal-box invoice-box" id="invoiceForm">
     <div class="modal-head"><h2 id="invoiceModalTitle">Invoice</h2><button type="button" class="btn-icon" data-close="invoiceModal" aria-label="Close">✕</button></div>
     <div class="small" id="invEstimateLink"></div>
+    <div class="inv-client-pick" id="invClientPickBox" hidden>
+      <div class="field"><label for="invClientSearch">Existing client <span class="small">(search the CRM, or leave empty and type a new client below)</span></label>
+        <div class="inv-client-row">
+          <input id="invClientSearch" type="search" list="invClientList" autocomplete="off" placeholder="Search by name, phone or email…">
+          <button type="button" class="btn btn-light btn-sm" data-inv="client-clear" id="invClientClear" hidden>New client</button>
+        </div>
+        <datalist id="invClientList"></datalist>
+      </div>
+      <div class="field" id="invPropertyBox" hidden><label for="invPropertyPick">Billing / property address</label><select id="invPropertyPick"></select></div>
+      <div class="pm-match" id="invClientMatch" hidden></div>
+    </div>
     <div class="form-grid">
       <div class="field"><label for="invClientName">Client Name</label><input id="invClientName" type="text" autocomplete="off"></div>
       <div class="field"><label for="invClientEmail">Client Email</label><input id="invClientEmail" type="email" autocomplete="off"></div>
@@ -926,30 +937,30 @@
 
 <div id="printView" class="print-view"></div>
 
-<script src="js/config.js?v=2026.12.09a"></script>
-<script src="js/docstyles.js?v=2026.12.09a"></script>
-<script src="js/core.js?v=2026.12.09a"></script>
-<script src="js/calc.js?v=2026.12.09a"></script>
-<script src="js/settings.js?v=2026.12.09a"></script>
-<script src="js/address.js?v=2026.12.09a"></script>
-<script src="js/categories.js?v=2026.12.09a"></script>
-<script src="js/services.js?v=2026.12.09a"></script>
-<script src="js/photos.js?v=2026.12.09a"></script>
-<script src="js/cloud.js?v=2026.12.09a"></script>
-<script src="js/estimates.js?v=2026.12.09a"></script>
-<script src="js/changeorders.js?v=2026.12.09a"></script>
-<script src="js/calendar.js?v=2026.12.09a"></script>
-<script src="js/crm.js?v=2026.12.09a"></script>
-<script src="js/clients.js?v=2026.12.09a"></script>
-<script src="js/calview.js?v=2026.12.09a"></script>
-<script src="js/invoices.js?v=2026.12.09a"></script>
-<script src="js/projects.js?v=2026.12.09a"></script>
-<script src="js/finance.js?v=2026.12.09a"></script>
-<script src="js/financials.js?v=2026.12.09a"></script>
-<script src="js/importer.js?v=2026.12.09a"></script>
-<script src="js/mail.js?v=2026.12.09a"></script>
-<script src="js/signing.js?v=2026.12.09a"></script>
-<script src="js/activity.js?v=2026.12.09a"></script>
-<script src="js/app.js?v=2026.12.09a"></script>
+<script src="js/config.js?v=2026.12.09b"></script>
+<script src="js/docstyles.js?v=2026.12.09b"></script>
+<script src="js/core.js?v=2026.12.09b"></script>
+<script src="js/calc.js?v=2026.12.09b"></script>
+<script src="js/settings.js?v=2026.12.09b"></script>
+<script src="js/address.js?v=2026.12.09b"></script>
+<script src="js/categories.js?v=2026.12.09b"></script>
+<script src="js/services.js?v=2026.12.09b"></script>
+<script src="js/photos.js?v=2026.12.09b"></script>
+<script src="js/cloud.js?v=2026.12.09b"></script>
+<script src="js/estimates.js?v=2026.12.09b"></script>
+<script src="js/changeorders.js?v=2026.12.09b"></script>
+<script src="js/calendar.js?v=2026.12.09b"></script>
+<script src="js/crm.js?v=2026.12.09b"></script>
+<script src="js/clients.js?v=2026.12.09b"></script>
+<script src="js/calview.js?v=2026.12.09b"></script>
+<script src="js/invoices.js?v=2026.12.09b"></script>
+<script src="js/projects.js?v=2026.12.09b"></script>
+<script src="js/finance.js?v=2026.12.09b"></script>
+<script src="js/financials.js?v=2026.12.09b"></script>
+<script src="js/importer.js?v=2026.12.09b"></script>
+<script src="js/mail.js?v=2026.12.09b"></script>
+<script src="js/signing.js?v=2026.12.09b"></script>
+<script src="js/activity.js?v=2026.12.09b"></script>
+<script src="js/app.js?v=2026.12.09b"></script>
 </body>
 </html>
