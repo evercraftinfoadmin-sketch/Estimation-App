@@ -47,6 +47,12 @@ now (e.g. a deposit), message to the client and internal notes (never sent). **P
 worked out) or *Paid in Full* (balance $0); every payment is listed with its date and method. Print,
 download the PDF or email it; reopen it any time. The client window lists all the client's invoices
 (invoice #, estimate, property, total, payment status, balance).
+**+ New Invoice** (an invoice not made from an estimate) has an **Existing client** search: type part of
+a name, phone or email and pick the client from the CRM. Their name, email, phone and address (the
+client's property; choose one when they have several) are filled in and the invoice is linked to that
+client, so no duplicate client is made. The fields stay editable; changes stay on the invoice. Press
+**New client** (or leave the search empty) to type a new client by hand; if the email or phone typed
+belongs to an existing client, the window offers to use that client.
 
 **Services**: the service database with search, category filter, add, edit, delete and
 enable / disable. The Estimate Builder loads a service's name and default price; changing the

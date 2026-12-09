@@ -320,8 +320,98 @@ function openInvoiceEditor(id, draft){
   $("invoiceModalTitle").textContent=id ? `Invoice ${inv.invoiceNumber}` : "New Invoice";
   $("invEstimateLink").innerHTML=invoiceSourceHtml(inv);
   $("invDelete").hidden=!id;
+  renderInvoiceClientPicker();
   renderInvoiceEditor();
   openModal("invoiceModal");
+}
+
+/* ---------- Existing client picker (invoices not made from an estimate) ----------
+   Searchable list of the CRM clients. Choosing one fills the name, email, phone and address
+   (the client's property) and links the invoice to that client (client_id, propertyId): no new
+   client record is ever made from an invoice. The fields stay editable; the changes stay on the
+   invoice. Leave it empty to type a new client by hand. */
+
+let INV_CLIENT_LABELS = new Map(); // datalist label → client id
+
+function invoiceClientLabel(c){
+  return [c.clientName || "Unnamed", c.clientPhone, c.clientEmail].filter(Boolean).join(" · ");
+}
+
+function renderInvoiceClientPicker(){
+  const inv=EDITING_INVOICE;
+  const show=!inv.estimateId;
+  $("invClientPickBox").hidden=!show;
+  if(!show) return;
+  INV_CLIENT_LABELS=new Map();
+  const clients=loadClients().filter(c=>!c.archived || c.id===inv.client_id).sort((a,b)=>a.clientName.localeCompare(b.clientName));
+  for(const c of clients){
+    let label=invoiceClientLabel(c), n=2;
+    while(INV_CLIENT_LABELS.has(label)) label=`${invoiceClientLabel(c)} (${n++})`;
+    INV_CLIENT_LABELS.set(label,c.id);
+  }
+  $("invClientList").innerHTML=[...INV_CLIENT_LABELS.keys()].map(l=>`<option value="${escapeHtml(l)}"></option>`).join("");
+  const current=inv.client_id ? [...INV_CLIENT_LABELS].find(([,id])=>id===inv.client_id) : null;
+  $("invClientSearch").value=current ? current[0] : "";
+  $("invClientClear").hidden=!current;
+  $("invClientMatch").hidden=true;
+  renderInvoicePropertyPick();
+}
+
+function renderInvoicePropertyPick(){
+  const inv=EDITING_INVOICE;
+  const props=inv.client_id ? clientProperties(inv.client_id) : [];
+  $("invPropertyBox").hidden=!props.length;
+  $("invPropertyPick").innerHTML=(props.some(r=>r.id===inv.propertyId) ? "" : `<option value="">${props.length>1?"Choose the address…":"Typed below"}</option>`)
+    +props.map(r=>`<option value="${escapeHtml(r.id)}" ${r.id===inv.propertyId?"selected":""}>${escapeHtml(r.address)}</option>`).join("");
+}
+
+// Links the invoice to an existing client and fills in their details (the form stays editable).
+function pickInvoiceClient(clientId){
+  const c=getClient(clientId);
+  if(!c) return;
+  const inv=readInvoiceForm();
+  inv.client_id=c.id;
+  $("invClientName").value=c.clientName;
+  $("invClientEmail").value=c.clientEmail;
+  $("invClientPhone").value=c.clientPhone;
+  const props=clientProperties(c.id);
+  const prop=props.find(r=>r.id===inv.propertyId) || (props.length===1 ? props[0] : null);
+  inv.propertyId=prop ? prop.id : "";
+  if(prop) $("invAddress").value=prop.address;
+  else if(props.length>1) $("invAddress").value="";
+  readInvoiceForm();
+  renderInvoiceClientPicker();
+}
+
+// Back to a new client typed by hand: the link is removed and the client fields are emptied.
+function clearInvoiceClient(){
+  const inv=readInvoiceForm();
+  inv.client_id=""; inv.propertyId="";
+  for(const f of ["invClientName","invClientEmail","invClientPhone","invAddress"]) $(f).value="";
+  readInvoiceForm();
+  renderInvoiceClientPicker();
+  $("invClientName").focus();
+}
+
+function handleInvoiceClientSearch(){
+  const v=$("invClientSearch").value;
+  const id=INV_CLIENT_LABELS.get(v);
+  if(id){ pickInvoiceClient(id); return; }
+  if(!v.trim() && EDITING_INVOICE.client_id){
+    // search emptied: unlink, keep what was typed
+    EDITING_INVOICE.client_id=""; EDITING_INVOICE.propertyId="";
+    $("invClientClear").hidden=true;
+    renderInvoicePropertyPick();
+  }
+}
+
+// Typing the email / phone of a new client: suggest the existing one (never linked silently).
+function suggestInvoiceClient(){
+  const inv=EDITING_INVOICE;
+  if(!inv || inv.estimateId || inv.client_id){ $("invClientMatch").hidden=true; return; }
+  const m=findClientMatch({clientEmail:$("invClientEmail").value,clientPhone:$("invClientPhone").value});
+  $("invClientMatch").hidden=!m;
+  if(m) $("invClientMatch").innerHTML=`Existing client: <b>${escapeHtml(m.client.clientName || "Unnamed")}</b> (same ${m.by}). <button type="button" class="btn btn-light btn-sm" data-inv="client-use" data-client="${escapeHtml(m.client.id)}">Use this client</button>`;
 }
 
 // "From signed estimate EST-… · Option B · CRM project …": which contract this invoice bills.
@@ -444,6 +534,10 @@ function handleInvoiceModalClick(e){
     renderInvoiceEditor();
     const rows=document.querySelectorAll("#invItems tr[data-id]");
     rows[rows.length-1]?.querySelector('[data-f="name"]').focus();
+  }else if(action==="client-clear"){
+    clearInvoiceClient();
+  }else if(action==="client-use"){
+    pickInvoiceClient(btn.dataset.client);
   }else if(action==="remove-line"){
     const id=btn.closest("tr").dataset.id;
     inv.items=inv.items.filter(it=>it.id!==id);
@@ -504,6 +598,11 @@ function saveInvoiceForm({quiet=false}={}){
     alert(`Estimate ${inv.estimateNumber} already has invoice ${twin.invoiceNumber}. It is opened instead, so the client is not billed twice.`);
     openInvoiceEditor(twin.id);
     return false;
+  }
+  // The address was retyped: it is no longer that saved property.
+  if(inv.propertyId){
+    const prop=getProperty(inv.propertyId);
+    if(!prop || (inv.address && !sameAddress(prop,{address:inv.address}))) inv.propertyId="";
   }
   const {isNew, ...data}=inv;
   const record={...computeInvoice(normalizeInvoice(data)), updatedAt:nowISO()};
@@ -656,6 +755,17 @@ function wireInvoiceEvents(){
   $("invoiceModal").addEventListener("input",handleInvoiceModalInput);
   $("invoiceModal").addEventListener("click",handleInvoiceModalClick);
   $("invPayState").addEventListener("change",e=>setInvoicePayState(e.target.value));
+  $("invClientSearch").addEventListener("input",handleInvoiceClientSearch);
+  $("invClientSearch").addEventListener("change",handleInvoiceClientSearch);
+  $("invPropertyPick").addEventListener("change",()=>{
+    const r=getProperty($("invPropertyPick").value);
+    readInvoiceForm();
+    EDITING_INVOICE.propertyId=r ? r.id : "";
+    if(r) $("invAddress").value=r.address;
+    readInvoiceForm();
+  });
+  $("invClientEmail").addEventListener("input",suggestInvoiceClient);
+  $("invClientPhone").addEventListener("input",suggestInvoiceClient);
   $("invAmountDue").addEventListener("input",()=>{ readInvoiceForm(); renderInvoiceTotals(); });
   $("invoiceForm").addEventListener("submit",e=>{ e.preventDefault(); if(saveInvoiceForm()) closeModal("invoiceModal"); });
   $("invDelete").addEventListener("click",()=>{ if(EDITING_INVOICE && !EDITING_INVOICE.isNew) deleteInvoice(EDITING_INVOICE.id); });
