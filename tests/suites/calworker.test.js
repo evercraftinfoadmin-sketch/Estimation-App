@@ -33,8 +33,11 @@ global.fetch=async(url,opts={})=>{
   const id=parts[3];
   if(method==='GET' && parts.length===3) return res(200,{items:[...cal.values()]});
   if(method==='POST' && parts.length===3){ const ev=JSON.parse(opts.body); if(cal.has(ev.id)) return res(409,{error:{message:'The requested identifier already exists.'}}); cal.set(ev.id,{...ev,htmlLink:'https://calendar.google.com/event?eid='+ev.id}); return res(200,cal.get(ev.id)); }
-  if(parts[4]==='move'){ const ev=cal.get(id); if(!ev||ev.status==='cancelled') return res(404,{error:{message:'Not Found'}}); const dest=CALS[u.searchParams.get('destination')]; if(!dest) return res(404,{}); cal.delete(id); dest.set(id,ev); return res(200,ev); }
-  if(method==='PUT'){ const ev=cal.get(id); if(!ev) return res(404,{error:{message:'Not Found'}}); cal.set(id,{...JSON.parse(opts.body),htmlLink:ev.htmlLink}); return res(200,cal.get(id)); }
+  if(parts[4]==='move'){ const ev=cal.get(id); if(!ev||ev.status==='cancelled') return res(404,{error:{message:'Not Found'}}); const dest=CALS[u.searchParams.get('destination')]; if(!dest) return res(404,{}); if(dest.has(id)) return res(400,{error:{message:'Invalid resource id value.'}}); cal.delete(id); dest.set(id,ev); return res(200,ev); }
+  // a guest copy (an invitation: organizer is another calendar) can only be changed in the organizer's calendar
+  if(method==='GET' && id && parts.length===4){ const ev=cal.get(id); return ev?res(200,ev):res(404,{error:{message:'Not Found'}}); }
+  if(method==='PUT'){ const ev=cal.get(id); if(!ev) return res(404,{error:{message:'Not Found'}}); if(ev.organizer && ev.organizer.email!==parts[1]) return res(400,{error:{message:'Cannot change the organizer of attendees copy of the event.'}}); cal.set(id,{...JSON.parse(opts.body),htmlLink:ev.htmlLink}); return res(200,cal.get(id)); }
+  if(method==='PATCH'){ const ev=cal.get(id); if(!ev) return res(404,{error:{message:'Not Found'}}); if(ev.organizer && ev.organizer.email!==parts[1]) return res(400,{error:{message:'Cannot change the organizer of attendees copy of the event.'}}); cal.set(id,{...ev,...JSON.parse(opts.body)}); return res(200,cal.get(id)); }
   if(method==='DELETE'){ const ev=cal.get(id); if(!ev) return res(404,{}); if(ev.status==='cancelled') return res(410,{}); ev.status='cancelled'; return new Response(null,{status:204}); }
   return res(400,{});
 };
@@ -168,6 +171,22 @@ global.fetch=async(url,opts={})=>{
   ok(r.status===400,'more than two months at once is refused');
   r=await post('/calendar/events',{calendarIds:['primary'],timeMin:'2026-11-01T00:00:00Z',timeMax:'2026-11-30T00:00:00Z'},{token:''});
   ok(r.status===401,'without a CRM sign-in the calendar cannot be read');
+
+  // someone added a technician as a guest of the CRM's event in Google Calendar: their calendar then has an
+  // invitation copy with the same id, which Google will not let anyone but the organizer change
+  {
+    const gid=await cal.projectEventId(PROD,'crm7');
+    r=await post('/calendar/sync',{projectId:'crm7',action:'upsert',calendarId:'primary',event:job});
+    const guests=[{email:'yura@group.calendar.google.com'}];
+    CALS['primary'].set(gid,{...CALS['primary'].get(gid),organizer:{email:'primary'},attendees:guests});
+    CALS['yura@group.calendar.google.com'].set(gid,{...CALS['primary'].get(gid)});
+    r=await post('/calendar/sync',{projectId:'crm7',action:'upsert',calendarId:'yura@group.calendar.google.com',prevCalendarId:'primary',event:{...job,date:'2026-11-20',endDate:''}}); j=await r.json();
+    const org=CALS['primary'].get(gid);
+    ok(r.status===200 && j.calendarId==='yura@group.calendar.google.com' && org.start.dateTime==='2026-11-20T09:00:00' && org.attendees===guests,'the event is only an invitation in the technician\'s calendar: the organizer\'s event is updated instead (its guests kept)');
+    CALS['yura@group.calendar.google.com'].set(gid,{...CALS['primary'].get(gid),organizer:{email:'someone@else.com',displayName:'Someone'}});
+    r=await post('/calendar/sync',{projectId:'crm7',action:'upsert',calendarId:'yura@group.calendar.google.com',event:job}); j=await r.json();
+    ok(r.status===502 && j.retry===false && /only an invitation from Someone/.test(j.error) && /remove the guest/.test(j.error),'an invitation from a calendar the company account cannot change: says what to do in Google Calendar');
+  }
 
   // projects of different apps never share an event
   ok((await cal.projectEventId(PROD,'crm1'))!==(await cal.projectEventId('6acd6d429d6ed1576d7696b7','crm1')),'the same project id in the dev app gets a different event');
