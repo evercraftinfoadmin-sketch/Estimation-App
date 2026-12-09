@@ -160,8 +160,19 @@ function normalizeFinAdditional(r){
   return out.description || out.price ? out : null;
 }
 
+// Money received from the client that is not on an invoice yet (e.g. a deposit before the invoice
+// is made). Payments on an invoice are stored on the invoice itself (js/invoices.js), never here.
+function normalizeFinClientPayment(r){
+  const out={id:String(r.id || uid("cp")), amount:finMoney(r.amount)};
+  finSet(out,"date",finDate(r.date));
+  out.method=typeof INVOICE_PAYMENT_METHODS!=="undefined" && INVOICE_PAYMENT_METHODS.includes(r.method) ? r.method : "Other";
+  finSet(out,"note",finStr(r.note));
+  finStamp(out,r);
+  return out.amount>0 ? out : null;
+}
+
 const FIN_NORMALIZERS = {labor:normalizeFinLabor, basic:normalizeFinBasic, unexpected:normalizeFinUnexpected,
-  rework:normalizeFinRework, additional:normalizeFinAdditional};
+  rework:normalizeFinRework, additional:normalizeFinAdditional, clientPayments:normalizeFinClientPayment};
 const FIN_PLAN_KEYS = ["materials","labor","basic","unexpected","rework"];
 
 // The project's financial data, or null when it has none.
@@ -288,7 +299,8 @@ function financeSummary(p){
   const invoicePayments=sum(invoices,i=>i.paid);
   const receivables=sum(invoices,i=>Math.max(0,i.balance));
   const additionalCash=sum(manual.filter(additionalApproved),additionalReceived);
-  const collected=round2(invoicePayments+additionalCash);
+  const projectPayments=sum(f.clientPayments || [],r=>amount(r.amount));
+  const collected=round2(invoicePayments+additionalCash+projectPayments);
   const clientBalance=round2(totalRevenue-collected);
 
   const plan=f.plan || {};
@@ -305,7 +317,7 @@ function financeSummary(p){
     totalRevenue, costs, totalCosts, netProfit, margin,
     laborAccrued, laborPaid:laborPaidTotal, unpaidPayroll,
     paidExpenses, unpaidExpenses,
-    invoices, invoiced, invoicePayments, receivables, additionalCash, collected, clientBalance,
+    invoices, invoiced, invoicePayments, receivables, additionalCash, projectPayments, collected, clientBalance,
     planned, plannedCosts, plannedRevenue, plannedProfit, hasPlan:plannedCosts>0,
     breakdown:FIN_COST_TYPES.map(k=>({key:k, label:FIN_SECTIONS[k].label, amount:costs[k],
       pct:totalCosts ? round2(costs[k]/totalCosts*100) : 0}))
@@ -418,24 +430,29 @@ async function deleteFinanceAttachmentsOfProject(projectId){
 let FIN_FILTER = {projectId:"", from:"", to:"", category:"", person:"", pay:""};
 let FIN_EDIT = null; // the record open in the form: {projectId, type, id, isNew, payments}
 
+// The lead window's tabs: 📋 Project (details), 📁 Projects (js/projects.js), 💰 Financial Dashboard.
 function showProjectTab(tab, section){
   const id=EDITING_PROJECT_ID;
-  const fin=tab==="finance" && !!id;
-  $("pmDetailsPane").hidden=fin;
-  $("pmFinancePane").hidden=!fin;
-  $("projectForm").classList.toggle("pm-wide",fin);
+  const t=id && (tab==="finance" || tab==="projects") ? tab : "details";
+  $("pmDetailsPane").hidden=t!=="details";
+  $("pmFinancePane").hidden=t!=="finance";
+  $("pmProjectsPane").hidden=t!=="projects";
+  $("projectForm").classList.toggle("pm-wide",t!=="details");
   document.querySelectorAll("#projectModal [data-pm-tab]").forEach(b=>{
-    const on=b.dataset.pmTab===(fin ? "finance" : "details");
+    const on=b.dataset.pmTab===t;
     b.classList.toggle("active",on);
     b.setAttribute("aria-selected",on ? "true" : "false");
   });
-  $("pmTabFinance").disabled=!id;
-  $("pmTabFinance").title=id ? "" : "Save the lead first, then add its financial records.";
-  if(fin){
+  for(const b of [$("pmTabFinance"),$("pmTabProjects")]){
+    b.disabled=!id;
+    b.title=id ? "" : "Save the lead first.";
+  }
+  if(t==="finance"){
     renderFinanceDashboard();
     const target=section && $("pmFinancePane").querySelector(`[data-fin-sec="${CSS.escape(section)}"]`);
     if(target) target.scrollIntoView({block:"start"});
   }
+  if(t==="projects") renderProjectsPane();
 }
 
 function finKpi(label, value, sub="", cls=""){
@@ -483,8 +500,12 @@ function financeTransactions(p, s){
   for(const c of s.changeOrders) add({type:"additional", id:c.co.id, sub:"co", date:c.co.date || String(c.co.createdAt || "").slice(0,10),
     title:`Change order ${c.co.estimateNumber}`, amount:c.total, effect:c.approved ? "revenue" : "info", pay:"",
     note:c.approved ? "" : `${coStatusLabel(c.co)}: not counted`, at:c.co.createdAt});
-  for(const inv of s.invoices) for(const x of inv.payments) add({type:"client", id:inv.id, sub:"invoice", date:x.date || inv.date,
-    title:`Payment on ${inv.invoiceNumber}${x.method?` · ${x.method}`:""}${x.note?` · ${x.note}`:""}`, amount:x.amount, effect:"cashin", pay:"paid", at:inv.createdAt});
+  for(const inv of s.invoices) for(const x of inv.payments) add({type:"client", id:inv.id, payId:x.id, sub:"invoice", date:x.date || inv.date,
+    title:`Payment on ${inv.invoiceNumber}${x.method?` · ${x.method}`:""}${x.note?` · ${x.note}`:""}`, amount:x.amount, effect:"cashin", pay:"paid", at:inv.createdAt,
+    method:x.method, payNote:x.note, where:inv.invoiceNumber});
+  for(const x of (p.finance || {}).clientPayments || []) add({type:"client", id:x.id, payId:x.id, sub:"project", date:x.date || String(x.createdAt || "").slice(0,10),
+    title:`Payment received${x.method?` · ${x.method}`:""}${x.note?` · ${x.note}`:""}`, amount:x.amount, effect:"cashin", pay:"paid", at:x.createdAt,
+    method:x.method, payNote:x.note, where:"", note:"Not on an invoice yet"});
   return out.sort((a,b)=>String(b.date).localeCompare(String(a.date)) || String(b.at || "").localeCompare(String(a.at || "")));
 }
 
@@ -634,7 +655,7 @@ function renderFinanceDashboard(){
       <p class="small" id="finFilterNote">${finFilterActive() ? (()=>{ const m=tx.filter(finMatches); const cost=round2(m.filter(t=>t.effect==="cost").reduce((a,t)=>a+t.amount,0)); return `Filtered: <b>${m.length}</b> of ${tx.length} entries · costs ${money(cost)}. The figures above always show the whole project.`; })() : "Filters apply to the record lists and the transaction history below. The figures above always show the whole project."}</p>
     </section>`;
 
-  const sections=FIN_TYPES.map(type=>renderFinSection(p,s,type,tx)).join("");
+  const sections=renderFinPaymentsSection(p,s,tx)+FIN_TYPES.map(type=>renderFinSection(p,s,type,tx)).join("");
   const history=renderFinHistory(tx);
 
   pane.innerHTML=`
@@ -642,6 +663,8 @@ function renderFinanceDashboard(){
       <div><b>${escapeHtml(p.clientName || p.address || "Project")}</b>${p.address && p.clientName ? ` <span class="small">${escapeHtml(p.address)}</span>` : ""}</div>
       <div class="small">All amounts in US dollars. Records are saved right away and every figure is recalculated after each change.</div>
     </div>
+    <div class="btn-row fin-quick"><button type="button" class="btn btn-primary" data-fin-pay-new>💵 Record client payment</button>
+      <button type="button" class="btn btn-light" data-fin-jump="payments">Client payments (${money(s.collected)} received)</button></div>
     <div class="fin-kpis">${kpis}</div>
     ${cashflow}${eva}${breakdown}${filters}${sections}${history}
     <div class="btn-row between fin-foot">
@@ -776,6 +799,151 @@ function renderFinSection(p, s, type, tx){
       </table></div>
       <div class="fin-sec-sum">${summary}</div>
     </section>`;
+}
+
+// 💵 Client Payments: everything received from the client for this job. Payments on an invoice are
+// saved on that invoice (so the Invoices page, its balance and its status follow); a payment made before
+// any invoice exists (a deposit) is saved on the project and can be moved onto the invoice later.
+function renderFinPaymentsSection(p, s, tx){
+  const F=FIN_FILTER;
+  if(F.category && F.category!=="client") return "";
+  const all=tx.filter(t=>t.type==="client");
+  const list=all.filter(finMatches);
+  const rows=list.map(t=>{
+    const ref=t.sub==="invoice" ? `inv:${t.id}:${t.payId}` : t.sub==="project" ? `prj::${t.payId}` : "";
+    return `<tr data-fin-payment="${escapeHtml(ref)}">
+      <td data-label="Date" class="nowrap">${finDateCell(t.date)}</td>
+      <td data-label="Amount" class="num fin-good"><b>+${money(t.amount)}</b></td>
+      <td data-label="Method">${escapeHtml(t.method || "—")}</td>
+      <td data-label="Recorded on">${t.sub==="invoice" ? `🧾 ${escapeHtml(t.where)}` : t.sub==="project" ? `<span class="fin-badge fin-pay-partial">No invoice yet</span>` : `<span class="small">Additional work</span>`}</td>
+      <td data-label="Note">${escapeHtml(t.sub ? (t.payNote || "—") : t.title)}</td>
+      <td>${ref ? `<div class="row-actions"><button type="button" class="btn btn-light btn-sm" data-fin-pay-edit="${escapeHtml(ref)}">Edit</button><button type="button" class="btn btn-light btn-sm fin-del" data-fin-pay-delete="${escapeHtml(ref)}" aria-label="Delete payment">✕</button></div>` : `<span class="small">Edit in Additional Work</span>`}</td>
+    </tr>`; }).join("");
+  const remaining=s.clientBalance;
+  return `
+    <section class="fin-card fin-sec" data-fin-sec="payments">
+      <div class="fin-card-head">
+        <h3>💵 Client Payments <span class="small">(money received)</span></h3>
+        <button type="button" class="btn btn-primary btn-sm" data-fin-pay-new>+ Record payment</button>
+      </div>
+      <p class="small">Every payment received from the client for this job. A payment recorded on an invoice also updates that invoice (paid, balance, status). A deposit received before the invoice is made can be recorded here with "No invoice yet" and moved onto the invoice later (Edit → Recorded on).</p>
+      <div class="fin-pay-summary">
+        <div><span>Total revenue</span><b>${money(s.totalRevenue)}</b></div>
+        <div><span>Invoiced</span><b>${money(s.invoiced)}</b></div>
+        <div><span>Received</span><b class="fin-good">${money(s.collected)}</b></div>
+        <div><span>Remaining to collect</span><b class="${remaining>0?"fin-bad":""}">${money(remaining)}</b></div>
+      </div>
+      <div class="table-wrap"><table class="table responsive-table fin-table">
+        <thead><tr><th>Date</th><th class="num">Amount</th><th>Method</th><th>Recorded on</th><th>Note</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="6" class="muted">${finFilterActive() ? "No payments match the filters." : "No payments received yet."}</td></tr>`}</tbody>
+      </table></div>
+      <div class="fin-sec-sum">Received <b>${money(s.collected)}</b>${s.invoices.length ? ` · invoice balance ${money(s.receivables)}` : " · no invoice yet"}${finFilterActive() && list.length!==all.length ? `<span class="small"> · showing ${list.length} of ${all.length}</span>` : ""}</div>
+    </section>`;
+}
+
+// The payment form. ref: "inv:<invoiceId>:<paymentId>" or "prj::<paymentId>" (edit), or nothing (new).
+function openClientPaymentForm(ref){
+  const p=getProject(EDITING_PROJECT_ID);
+  if(!p) return;
+  const s=financeSummary(p);
+  let pay={id:uid("pay"), date:localISODate(), amount:"", method:"Check", note:""}, where="";
+  if(ref){
+    const [kind,invId,payId]=ref.split(":");
+    if(kind==="inv"){
+      const inv=s.invoices.find(i=>i.id===invId);
+      const x=inv && inv.payments.find(y=>y.id===payId);
+      if(!x) return;
+      pay=clone(x); where=invId;
+    }else{
+      const x=((p.finance || {}).clientPayments || []).find(y=>y.id===payId);
+      if(!x) return;
+      pay=clone(x); where="";
+    }
+  }else{
+    // The invoice that still has something to pay, otherwise the first one; none = no invoice yet.
+    const open=s.invoices.find(i=>i.balance>0) || s.invoices[0];
+    where=open ? open.id : "";
+  }
+  FIN_EDIT={projectId:p.id, type:"payment", id:pay.id, isNew:!ref, ref:ref || ""};
+  $("finModalTitle").textContent=ref ? "Edit client payment" : "Record client payment";
+  const v=x=>escapeHtml(String(x ?? ""));
+  const invOptions=s.invoices.map(i=>`<option value="${v(i.id)}"${i.id===where?" selected":""}>🧾 ${v(i.invoiceNumber)} · total ${money(i.total)} · balance ${money(i.balance)}</option>`).join("");
+  $("finFormFields").innerHTML=`<div class="form-grid two fin-form-grid">
+    <div class="field"><label for="finPayAmount">Amount received ($) *</label><input id="finPayAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${pay.amount ? v(pay.amount) : ""}"></div>
+    <div class="field"><label for="finPayDate">Date received</label><input id="finPayDate" type="date" value="${v(pay.date)}"></div>
+    <div class="field"><label for="finPayMethod">Method</label><select id="finPayMethod">${INVOICE_PAYMENT_METHODS.map(m=>`<option${m===pay.method?" selected":""}>${v(m)}</option>`).join("")}</select></div>
+    <div class="field"><label for="finPayWhere">Recorded on</label><select id="finPayWhere">${invOptions}<option value=""${where===""?" selected":""}>No invoice yet (deposit / direct payment)</option></select></div>
+    <div class="field span-2"><label for="finPayNote">Note</label><input id="finPayNote" type="text" value="${v(pay.note)}" placeholder="Check #, deposit, final payment…"></div>
+    <div class="field span-2 small" id="finPayHint">${s.invoices.length ? "" : "This job has no invoice yet: the payment is saved on the project. Once the invoice is made, edit the payment and choose the invoice."}</div>
+  </div>`;
+  $("finFormAttachments").innerHTML="";
+  $("finFormAttachments").dataset.owner="";
+  $("finFormDelete").hidden=!ref;
+  $("finFormSave").disabled=false;
+  openModal("finModal");
+  $("finPayAmount").focus();
+}
+
+// Removes a payment from where it is stored. Returns false when it could not be saved.
+function removeClientPayment(projectId, ref){
+  const [kind,invId,payId]=ref.split(":");
+  if(kind==="inv"){
+    const list=loadInvoices();
+    const i=list.findIndex(x=>x.id===invId);
+    if(i<0) return true;
+    const inv=list[i];
+    list[i]={...computeInvoice(normalizeInvoice({...inv, payments:inv.payments.filter(x=>x.id!==payId)})), updatedAt:nowISO()};
+    return saveInvoices(list);
+  }
+  return !!deleteFinanceRecord(projectId,"clientPayments",payId);
+}
+
+function submitClientPaymentForm(){
+  const {projectId, ref, id, isNew}=FIN_EDIT;
+  const amt=num($("finPayAmount").value);
+  if(!(amt>0)){ alert("Please enter the amount received (more than $0)."); $("finPayAmount").focus(); return; }
+  const pay={id, date:$("finPayDate").value || localISODate(), amount:round2(amount(amt)), method:$("finPayMethod").value, note:$("finPayNote").value.trim()};
+  const where=$("finPayWhere").value;
+  const list=loadInvoices();
+  const inv=where ? list.find(x=>x.id===where) : null;
+  if(where && !inv){ alert("That invoice no longer exists."); return; }
+  if(inv){
+    const others=inv.payments.filter(x=>x.id!==id).reduce((t,x)=>t+amount(x.amount),0);
+    const left=round2(computeInvoice(inv).total-others);
+    if(pay.amount>left && !confirm(`Invoice ${inv.invoiceNumber} has ${money(Math.max(0,left))} left to pay. Record ${money(pay.amount)} anyway?`)) return;
+  }
+  if(isNew){
+    const p=getProject(projectId);
+    const s=p && financeSummary(p);
+    const same=s && financeTransactions(p,s).some(t=>t.type==="client" && t.payId && t.date===pay.date && round2(t.amount)===pay.amount);
+    if(same && !confirm(`A ${money(pay.amount)} payment on ${formatDate(pay.date)} is already recorded for this job.\n\nRecord it again?`)) return;
+  }
+  $("finFormSave").disabled=true;
+  // Editing: take it out of its old place first (it may move between invoice and project).
+  if(ref && !removeClientPayment(projectId,ref)){ $("finFormSave").disabled=false; return; }
+  let ok;
+  if(inv){
+    const fresh=loadInvoices();
+    const i=fresh.findIndex(x=>x.id===inv.id);
+    const cur=fresh[i];
+    fresh[i]={...computeInvoice(normalizeInvoice({...cur, payments:[...cur.payments.filter(x=>x.id!==id), pay]})), updatedAt:nowISO()};
+    ok=saveInvoices(fresh);
+  }else{
+    ok=!!saveFinanceRecord(projectId,"clientPayments",pay);
+  }
+  if(!ok){ $("finFormSave").disabled=false; return; }
+  FIN_EDIT=null;
+  closeModal("finModal");
+  if(typeof renderInvoicesPage==="function") renderInvoicesPage();
+  afterFinanceChange(isNew ? `Payment of ${money(pay.amount)} recorded${inv ? ` on ${inv.invoiceNumber}` : ""}.` : "Payment saved.");
+}
+
+function confirmDeleteClientPayment(ref){
+  if(!confirm("Delete this payment? The amount received and the balance are recalculated.")) return false;
+  if(!removeClientPayment(EDITING_PROJECT_ID,ref)) return false;
+  if(typeof renderInvoicesPage==="function") renderInvoicesPage();
+  afterFinanceChange("Payment deleted.");
+  return true;
 }
 
 function renderFinHistory(tx){
@@ -1001,6 +1169,7 @@ function readFinForm(){
 
 // Shows / hides dependent fields and the computed total while typing.
 function updateFinForm(){
+  if(FIN_EDIT && FIN_EDIT.type==="payment") return;
   if(!FIN_EDIT || FIN_EDIT.type==="plan"){
     if(FIN_EDIT && FIN_EDIT.type==="plan"){
       const t=[...$("finFormFields").querySelectorAll("[data-fin-plan]")].reduce((s,el)=>s+amount(el.value),0);
@@ -1036,7 +1205,7 @@ function updateFinForm(){
 // the list of files is filled in when IndexedDB answers, so a file chosen meanwhile is never lost.
 async function renderFinFormAttachments(){
   const box=$("finFormAttachments");
-  if(!FIN_EDIT || FIN_EDIT.type==="plan"){ box.innerHTML=""; return; }
+  if(!FIN_EDIT || FIN_EDIT.type==="plan" || FIN_EDIT.type==="payment"){ box.innerHTML=""; return; }
   const ownerId=finAttachOwnerId(FIN_EDIT.projectId,FIN_EDIT.id);
   if(box.dataset.owner!==ownerId || !box.querySelector(".fin-attach-list")){
     box.dataset.owner=ownerId;
@@ -1070,6 +1239,7 @@ function finDuplicateOf(p, type, rec){
 
 function submitFinanceForm(){
   if(!FIN_EDIT || $("finFormSave").disabled) return;
+  if(FIN_EDIT.type==="payment"){ submitClientPaymentForm(); return; }
   const {projectId, type}=FIN_EDIT;
   if(type==="plan"){
     const plan={};
@@ -1143,7 +1313,7 @@ function confirmDeleteFinanceRecord(type, id){
 
 // Cancelling a new record also removes the files attached to it meanwhile.
 function closeFinanceForm(){
-  if(FIN_EDIT && FIN_EDIT.isNew && FIN_EDIT.type!=="plan") deleteOwnerPhotos("fin",finAttachOwnerId(FIN_EDIT.projectId,FIN_EDIT.id)).then(()=>fillFinanceAttachmentBadges(EDITING_PROJECT_ID));
+  if(FIN_EDIT && FIN_EDIT.isNew && FIN_EDIT.type!=="plan" && FIN_EDIT.type!=="payment") deleteOwnerPhotos("fin",finAttachOwnerId(FIN_EDIT.projectId,FIN_EDIT.id)).then(()=>fillFinanceAttachmentBadges(EDITING_PROJECT_ID));
   FIN_EDIT=null;
   closeModal("finModal");
 }
@@ -1196,6 +1366,13 @@ function handleFinancePaneClick(e){
   const t=e.target;
   const add=t.closest("[data-fin-add]");
   if(add){ openFinanceForm(add.dataset.finAdd); return; }
+  if(t.closest("[data-fin-pay-new]")){ openClientPaymentForm(); return; }
+  const payEdit=t.closest("[data-fin-pay-edit]");
+  if(payEdit){ openClientPaymentForm(payEdit.dataset.finPayEdit); return; }
+  const payDel=t.closest("[data-fin-pay-delete]");
+  if(payDel){ confirmDeleteClientPayment(payDel.dataset.finPayDelete); return; }
+  const jump=t.closest("[data-fin-jump]");
+  if(jump){ const sec=$("pmFinancePane").querySelector(`[data-fin-sec="${CSS.escape(jump.dataset.finJump)}"]`); if(sec) sec.scrollIntoView({block:"start"}); return; }
   const edit=t.closest("[data-fin-edit]");
   if(edit){ openFinanceForm(edit.dataset.finEdit,edit.dataset.id); return; }
   const del=t.closest("[data-fin-delete]");
@@ -1261,7 +1438,19 @@ function financeEvents(b, p){
   const out=[];
   const fb=b.finance || {}, fp=p.finance || {};
   const strip=r=>{ const {updatedAt, ...rest}=r || {}; return JSON.stringify(rest); };
+  // Payments received on the project (not on an invoice): invoice payments get their own invoice events.
+  {
+    const before=new Map((fb.clientPayments || []).map(r=>[r.id,r]));
+    for(const r of fp.clientPayments || []){
+      const was=before.get(r.id);
+      before.delete(r.id);
+      if(!was) out.push({projectId:p.id, kind:"payment", title:`Client payment received: ${money(r.amount)}`, details:[r.method, r.date ? formatDate(r.date) : "", r.note].filter(Boolean).join(" · ")});
+      else if(strip(was)!==strip(r)) out.push({projectId:p.id, kind:"payment", title:`Client payment updated: ${money(r.amount)}`, details:amount(was.amount)!==amount(r.amount) ? actChange("Amount",money(was.amount),money(r.amount)) : ""});
+    }
+    for(const r of before.values()) out.push({projectId:p.id, kind:"payment", title:`Client payment deleted: ${money(r.amount)}`});
+  }
   for(const type of Object.keys(FIN_NORMALIZERS)){
+    if(type==="clientPayments") continue;
     const before=new Map((fb[type] || []).map(r=>[r.id,r]));
     const after=fp[type] || [];
     const one=FIN_SECTIONS[type].one;
@@ -1304,6 +1493,7 @@ function wireFinanceEvents(){
   $("finFormDelete").addEventListener("click",()=>{
     if(!FIN_EDIT) return;
     const {type,id}=FIN_EDIT;
+    if(type==="payment"){ if(confirmDeleteClientPayment(FIN_EDIT.ref)){ FIN_EDIT=null; closeModal("finModal"); } return; }
     if(confirmDeleteFinanceRecord(type,id)){ FIN_EDIT=null; closeModal("finModal"); }
   });
   $("finModal").addEventListener("click",e=>{ if(e.target===$("finModal")) closeFinanceForm(); });

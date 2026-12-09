@@ -664,6 +664,8 @@ function refreshVisibleData(){
   renderBrand();
   // An open Financial Dashboard tab only shows figures (its record form is a separate window): it
   // follows other people's changes too, unless a record is being edited or a filter is being typed.
+  if(typeof renderProjectsPane==="function" && $("projectModal").classList.contains("open") && !$("pmProjectsPane").hidden &&
+    !$("prjModal").classList.contains("open") && !$("pmProjectsPane").contains(document.activeElement)) renderProjectsPane();
   if(typeof renderFinanceDashboard==="function" && $("projectModal").classList.contains("open") && !$("pmFinancePane").hidden &&
     !$("finModal").classList.contains("open") && !$("pmFinancePane").contains(document.activeElement)) renderFinanceDashboard();
   if(document.querySelector(".modal.open")) return;

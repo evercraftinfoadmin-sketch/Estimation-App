@@ -81,6 +81,9 @@ function normalizeProject(p){
     // the address above stay on the project too, so everything that reads them keeps working.
     client_id:String(p.client_id ?? ""),
     propertyId:String(p.propertyId ?? ""),
+    // One customer can have several projects (js/projects.js): each has its own name and description.
+    projectName:String(p.projectName ?? "").slice(0,200),
+    projectDescription:String(p.projectDescription ?? "").slice(0,4000),
     estimateId:p.estimateId || null,
     estimateNumber:String(p.estimateNumber ?? ""),
     estimateTotal:round2(amount(p.estimateTotal)),
@@ -263,13 +266,15 @@ function syncAddressToEstimate(project){
 function unlinkEstimateFromProjects(estimateId){
   const list=loadProjects();
   let changed=false;
+  const touched=[];
   list.forEach(p=>{
     if(p.estimateId===estimateId){
       Object.assign(p,{estimateId:null,estimateNumber:"",estimateTotal:0,updatedAt:nowISO()});
       changed=true;
+      touched.push(p.id);
     }
   });
-  if(changed) saveProjects(list);
+  if(changed && saveProjects(list)) touched.forEach(promoteNextEstimate); // another estimate of the project takes over
 }
 
 // After an estimate's status changes, its CRM project follows:
@@ -278,9 +283,18 @@ function unlinkEstimateFromProjects(estimateId){
 // Projects further on (Client / Job and later) are never moved back.
 function syncProjectFromEstimateStatus(est){
   if(isChangeOrder(est)) return;
-  const p=loadProjects().find(x=>x.id===est.crmProjectId || x.estimateId===est.id);
+  let p=loadProjects().find(x=>x.id===est.crmProjectId || x.estimateId===est.id);
   if(!p) return;
-  const prospectStatus=prospectStatusForEstimate(est);
+  // Another estimate of the project was accepted while the main one is not: it becomes the main one.
+  if(est.status==="accepted" && !isMainEstimate(p,est)){
+    const main=getEstimate(p.estimateId);
+    if(!main || !estimateIsAgreed(main)){ makeMainEstimate(p.id,est.id); p=getProject(p.id); }
+  }
+  // The project's quote status: the furthest of this estimate and the main one.
+  const rank=["needs_action","quote_sent","quote_accepted"];
+  const main=p.estimateId && p.estimateId!==est.id ? getEstimate(p.estimateId) : null;
+  const prospectStatus=[prospectStatusForEstimate(est), main ? prospectStatusForEstimate(main) : "needs_action"]
+    .sort((a,b)=>rank.indexOf(b)-rank.indexOf(a))[0];
   if(p.stage==="lead" && prospectStatus!=="needs_action") updateProject(p.id,{stage:"prospect",prospectStatus});
   else if(p.stage==="prospect" && p.prospectStatus!==prospectStatus) updateProject(p.id,{prospectStatus});
 }
@@ -333,10 +347,12 @@ function createOrOpenCrmFromEstimate(estimateId){
 }
 
 // From a CRM project: opens its estimate, or starts a new one pre-filled with the client.
-function createEstimateFromProject(projectId){
+// {fresh:true} (Projects tab, "+ Another estimate"): always a new estimate for this project; the
+// project's main estimate stays as it is.
+function createEstimateFromProject(projectId, opts={}){
   const p=getProject(projectId);
   if(!p) return;
-  if(p.estimateId && getEstimate(p.estimateId)){
+  if(!opts.fresh && p.estimateId && getEstimate(p.estimateId)){
     openProjectEstimate(projectId);
     return;
   }
@@ -351,7 +367,8 @@ function createEstimateFromProject(projectId){
     crmProjectId:p.id
   });
   showPage("builder");
-  showToast("New estimate for this CRM project. Add services and press Save Estimate.");
+  showToast(opts.fresh && p.estimateId ? `New estimate for project "${projectTitle(p)}". The main estimate (${p.estimateNumber}) is kept.`
+    : "New estimate for this CRM project. Add services and press Save Estimate.");
 }
 
 function openProjectEstimate(projectId){
@@ -522,6 +539,8 @@ function renderCard(p){
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>
         </button>
       </div>
+      ${p.projectName ? `<div class="kcard-project">📁 ${escapeHtml(p.projectName)}</div>` : ""}
+      ${(CRM_CLIENT_COUNTS[p.client_id] || 0)>1 ? `<button type="button" class="kcard-projects" data-action="projects" title="All projects of this customer">👤 ${CRM_CLIENT_COUNTS[p.client_id]} projects of this customer</button>` : ""}
       ${p.canceled ? `<div class="kcard-line"><span class="status-badge status-rejected">Canceled</span></div>` : ""}
       ${p.address && p.clientName ? `<div class="kcard-line muted">${escapeHtml(p.address)}</div>` : ""}
       <div class="kcard-address">${addressBadgeHtml(p)}${hasCoordinates(p)?`<button type="button" class="btn-link" data-action="map">Open in Google Maps</button>`:""}</div>
@@ -553,10 +572,15 @@ async function fillCrmPhotoCounts(){
   });
 }
 
+// Projects per customer (client_id), for "👤 N projects of this customer" on the cards.
+let CRM_CLIENT_COUNTS = {};
+
 function renderCrmBoard(){
   refreshSignatures();
   const query=$("crmSearch").value.trim().toLowerCase();
   const all=loadProjects();
+  CRM_CLIENT_COUNTS={};
+  for(const p of all) if(p.client_id) CRM_CLIENT_COUNTS[p.client_id]=(CRM_CLIENT_COUNTS[p.client_id] || 0)+1;
   const addressFilter=$("crmAddressFilter").value;
   $("crmAddressFilter").innerHTML=addressFilterOptions(all,addressFilter);
   const folder=$("crmFolder").value || "";
@@ -565,7 +589,7 @@ function renderCrmBoard(){
   const projects=all
     .filter(p=>folder==="all" || p.folder===folder)
     .filter(p=>matchesAddressFilter(p,addressFilter))
-    .filter(p=>!query || [p.clientName,p.clientEmail,p.clientPhone,p.address,p.estimateNumber].some(v=>v.toLowerCase().includes(query)))
+    .filter(p=>!query || [p.clientName,p.clientEmail,p.clientPhone,p.address,p.estimateNumber,p.projectName].some(v=>v.toLowerCase().includes(query)))
     .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
   $("crmBoard").innerHTML=CRM_STAGES.map(st=>{
@@ -600,6 +624,7 @@ function handleCrmBoard(event){
     photos:()=>{ openProjectModal(id); $("pmPhotos").scrollIntoView({block:"center"}); },
     materials:()=>openProjectModal(id,"finance:materials"),
     finance:()=>openProjectModal(id,"finance"),
+    projects:()=>openProjectModal(id,"projects"),
     edit:()=>openProjectModal(id,"pmClientName"),
     estimate:()=>createEstimateFromProject(id),
     "open-estimate":()=>openProjectEstimate(id),
@@ -628,8 +653,15 @@ function openProjectModal(id, focusField, prefill){
   if(!p) return;
   EDITING_PROJECT_ID=id ? p.id : null;
 
-  $("projectModalTitle").textContent=id ? (p.clientName || p.address || "CRM Project") : "New Lead";
+  $("projectModalTitle").textContent=id ? (p.clientName || p.address || "CRM Project")+(p.projectName ? ` · ${p.projectName}` : "") : "New Lead";
   $("pmClientName").value=p.clientName;
+  $("pmProjectName").value=p.projectName;
+  $("pmProjectDesc").value=p.projectDescription;
+  const siblings=id ? customerProjects(p).length : 1;
+  $("pmTabProjects").textContent=`📁 Projects${id ? ` (${siblings})` : ""}`;
+  $("pmOtherProjects").innerHTML=id ? (siblings>1
+    ? `This customer has ${siblings} projects. <button type="button" class="btn-link" data-pm-action="projects">See all projects</button>`
+    : `<button type="button" class="btn-link" data-pm-action="projects">+ Add another project for this customer</button>`) : "";
   $("pmClientEmail").value=p.clientEmail;
   $("pmClientPhone").value=p.clientPhone;
   PROJECT_ADDRESS.setData(p);
@@ -661,11 +693,13 @@ function openProjectModal(id, focusField, prefill){
 
   const est=p.estimateId ? getEstimate(p.estimateId) : null;
   const pInvoices=id ? invoicesForProject(p.id) : [];
+  const more=id ? projectEstimates(p).list.filter(e=>!isMainEstimate(p,e)).length : 0;
   $("pmEstimate").innerHTML=(est
     ? projectEstimateHtml(p,est,!est.legacy)
       +(!invoiceForEstimate(est.id) && !est.legacy ? `<div class="btn-row"><button class="btn btn-light btn-sm" data-pm-action="make-invoice">🧾 Make Invoice</button></div>` : "")
     : `<div class="muted">No estimate linked.</div>
        ${id?`<button class="btn btn-light btn-sm" data-pm-action="create-estimate">Create Estimate</button>`:`<div class="small">Save the lead first, then create an estimate.</div>`}`)
+    +(id && (est || more) ? `<div class="pm-more-est small">${more ? `${more} more estimate${more===1?"":"s"} in this project. <button type="button" class="btn-link" data-pm-action="projects">See all</button> · ` : ""}<button type="button" class="btn-link" data-pm-action="create-estimate-new">+ Create another estimate</button></div>` : "")
     +(pInvoices.length ? `<div class="pm-invoices"><div class="small"><b>Invoices</b></div>${invoiceRowsHtml(pInvoices,"data-pm-invoice")}</div>` : "");
   $("pmDelete").hidden=!id;
   preparePmClient(p,id ? null : prefill);
@@ -673,11 +707,13 @@ function openProjectModal(id, focusField, prefill){
   renderProjectHistory(id ? p.id : "");
 
   openModal("projectModal");
+  PM_SNAPSHOT=pmFormSnapshot(); // to warn about unsaved changes before switching to another project
   // "finance" / "finance:<section>" opens the Financial Dashboard tab (at that section).
   if(focusField && String(focusField).startsWith("finance")){
     showProjectTab("finance",String(focusField).split(":")[1] || "");
     return;
   }
+  if(focusField==="projects"){ showProjectTab("projects"); return; }
   showProjectTab("details");
   (focusField ? $(focusField) : $("pmClientName")).focus();
 }
@@ -706,6 +742,8 @@ function saveProjectForm(){
     clientName:$("pmClientName").value.trim(),
     clientEmail:$("pmClientEmail").value.trim(),
     clientPhone:$("pmClientPhone").value.trim(),
+    projectName:$("pmProjectName").value.trim(),
+    projectDescription:$("pmProjectDesc").value.trim(),
     ...PROJECT_ADDRESS.getData(),
     stage:$("pmStage").value,
     folder:$("pmFolder").value,
@@ -777,6 +815,8 @@ function handleProjectModalClick(event){
   if(!el || !EDITING_PROJECT_ID) return;
   if(el.dataset.pmAction==="open-estimate") openProjectEstimate(EDITING_PROJECT_ID);
   else if(el.dataset.pmAction==="create-estimate") createEstimateFromProject(EDITING_PROJECT_ID);
+  else if(el.dataset.pmAction==="create-estimate-new"){ if(confirmLeavePmForm()) createEstimateFromProject(EDITING_PROJECT_ID,{fresh:true}); }
+  else if(el.dataset.pmAction==="projects") showProjectTab("projects");
   else if(el.dataset.pmAction==="create-co"){ const p=getProject(EDITING_PROJECT_ID); if(p && p.estimateId) createChangeOrder(p.estimateId); }
   else if(el.dataset.pmAction==="make-invoice"){ const p=getProject(EDITING_PROJECT_ID); if(p && p.estimateId){ closeModal("projectModal"); if(!makeInvoiceForEstimate(p.estimateId)) openProjectModal(p.id); } }
   else if(el.dataset.pmAction==="open-co"){ closeModal("projectModal"); openEstimate(el.dataset.id); }

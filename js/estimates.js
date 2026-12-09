@@ -231,7 +231,8 @@ function updateBuilderMeta(){
   const co=!!BUILDER.changeOrderOf;
   let html=co ? changeOrderMetaHtml({...(saved||{}),changeOrderOf:BUILDER.changeOrderOf,changeOrderSeq:BUILDER.changeOrderSeq}) : "";
   if(project){
-    html+=`🔗 Linked to CRM project <b>${escapeHtml(project.clientName || project.address || "")}</b> (${escapeHtml(stageLabel(project.stage))})
+    const notMain=saved && !co && project.estimateId && !isMainEstimate(project,saved);
+    html+=`🔗 Linked to CRM project <b>${escapeHtml(project.clientName || project.address || "")}</b>${project.projectName ? ` · 📁 ${escapeHtml(project.projectName)}` : ""} (${escapeHtml(stageLabel(project.stage))})${notMain ? ` · <span class="small">another estimate of this project (main: ${escapeHtml(project.estimateNumber)})</span>` : ""}
       <button class="btn btn-link" data-action="open-crm">Open CRM Project</button>`;
   }else if(saved && !co){
     html+=`<button class="btn btn-link" data-action="create-crm">+ Create CRM Project</button>`;
@@ -674,16 +675,19 @@ function saveEstimate(){
   if(record.changeOrderOf){
     // The project stays on the original estimate; its total follows the accepted change orders.
     if(record.crmProjectId) refreshProjectContract(record.crmProjectId);
-  }else if(record.crmProjectId && !onSibling){
+  }else if(record.crmProjectId && !onSibling && estimateBecomesMain(project,record)){
     const link=linkProjectToEstimate(record.crmProjectId,record);
     if(link && link.addressBlocked) setTimeout(()=>showToast("The CRM project keeps its verified address. Verify this address to update both."),2700);
   }
+  // Another estimate of a project that has a main estimate already: kept next to it (js/projects.js).
+  const extra=!!(project && !record.changeOrderOf && !onSibling && !estimateBecomesMain(getProject(project.id),record));
 
   markClean();
   renderSavedEstimates();
   renderCrmBoard();
   const what=record.changeOrderOf ? changeOrderLabel(record) : "Estimate";
-  showToast(existing ? `${what} ${record.estimateNumber} updated.` : `${what} ${record.estimateNumber} saved.`);
+  showToast((existing ? `${what} ${record.estimateNumber} updated.` : `${what} ${record.estimateNumber} saved.`)
+    +(extra && !existing ? ` Added to project "${projectTitle(project)}" (main estimate ${project.estimateNumber} unchanged).` : ""));
   return true;
 }
 
@@ -946,11 +950,12 @@ function renderSavedEstimates(){
     .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
   $("estimatesBody").innerHTML=list.map(e=>{
-    const hasProject=e.crmProjectId && projects.some(p=>p.id===e.crmProjectId);
+    const proj=e.crmProjectId ? projects.find(p=>p.id===e.crmProjectId) : null;
+    const hasProject=!!proj;
     return `
     <tr data-id="${escapeHtml(e.id)}" class="${e.id===BUILDER.id?"row-current":""}">
       <td data-label="Estimate #" class="nowrap"><b>${escapeHtml(e.estimateNumber)}</b>${e.optionLabel?`<div><span class="opt-badge">${escapeHtml(e.optionLabel)}</span></div>`:""}${e.changeOrderOf?`<div><span class="co-badge">🔁 ${escapeHtml(changeOrderLabel(e))}</span></div>`:""}${e.legacy?`<div class="small">old calculator</div>`:""}</td>
-      <td data-label="Client">${escapeHtml(e.clientName||"—")}<div class="small">${escapeHtml([e.clientEmail,e.clientPhone].filter(Boolean).join(" · "))}</div></td>
+      <td data-label="Client">${escapeHtml(e.clientName||"—")}<div class="small">${escapeHtml([e.clientEmail,e.clientPhone].filter(Boolean).join(" · "))}</div>${proj && proj.projectName ? `<div class="small">📁 ${escapeHtml(proj.projectName)}</div>` : ""}</td>
       <td data-label="Address">${escapeHtml(e.address||"—")}<div>${addressBadgeHtml(e)}</div></td>
       <td data-label="Date" class="nowrap">${escapeHtml(formatDate(e.date))}</td>
       <td data-label="Status">

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Estimate Builder + CRM</title>
 <!-- Bump ?v= on every release so browsers/CDNs never mix old scripts with a new page. -->
-<link rel="stylesheet" href="css/styles.css?v=2026.12.07a">
+<link rel="stylesheet" href="css/styles.css?v=2026.12.09a">
 </head>
 <body>
 
@@ -604,8 +604,10 @@
     <div class="modal-head"><h2 id="projectModalTitle">CRM Project</h2><button type="button" class="btn-icon" data-close="projectModal" aria-label="Close">✕</button></div>
     <div class="pm-tabs" role="tablist" aria-label="Project sections">
       <button type="button" role="tab" class="pm-tab active" id="pmTabDetails" data-pm-tab="details" aria-selected="true" aria-controls="pmDetailsPane">📋 Project</button>
+      <button type="button" role="tab" class="pm-tab" id="pmTabProjects" data-pm-tab="projects" aria-selected="false" aria-controls="pmProjectsPane">📁 Projects</button>
       <button type="button" role="tab" class="pm-tab" id="pmTabFinance" data-pm-tab="finance" aria-selected="false" aria-controls="pmFinancePane">💰 Financial Dashboard</button>
     </div>
+    <div id="pmProjectsPane" class="prj" role="tabpanel" aria-labelledby="pmTabProjects" hidden></div>
     <div id="pmFinancePane" class="fin" role="tabpanel" aria-labelledby="pmTabFinance" hidden></div>
     <div id="pmDetailsPane" role="tabpanel" aria-labelledby="pmTabDetails">
     <div class="btn-row pm-share" id="pmShare" hidden>
@@ -627,6 +629,11 @@
         <div class="field"><label for="pmPropertyPick">Property (address of this job)</label>
           <div class="pm-prop-row"><select id="pmPropertyPick"></select><button type="button" class="btn btn-light btn-sm" id="pmAddAddress">+ Add Address</button></div></div>
         <div class="field"><label for="pmAddress">Address</label><input id="pmAddress" type="text" autocomplete="off"></div>
+
+        <h3>Project</h3>
+        <div class="field"><label for="pmProjectName">Project name</label><input id="pmProjectName" type="text" autocomplete="off" maxlength="200" placeholder="e.g. Kitchen remodel, Exterior painting"></div>
+        <div class="field"><label for="pmProjectDesc">Project description</label><textarea id="pmProjectDesc" rows="2" maxlength="4000" placeholder="What this job is about"></textarea></div>
+        <div class="small pm-other-projects" id="pmOtherProjects"></div>
 
         <h3>Estimate</h3>
         <div class="pm-estimate" id="pmEstimate"></div>
@@ -727,6 +734,26 @@
         <button type="submit" class="btn btn-primary">Save</button>
       </div>
     </div>
+    </div>
+  </form>
+</div>
+
+<!-- Add New Project for the same customer (js/projects.js). -->
+<div id="prjModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="prjTitle">
+  <form class="modal-box modal-sm" id="prjForm" novalidate>
+    <div class="modal-head"><h2 id="prjTitle">Add New Project</h2><button type="button" class="btn-icon" data-close="prjModal" aria-label="Close">✕</button></div>
+    <p class="small">A new job for <b id="prjClient"></b>. It is added to this customer's projects (no new lead or customer is created).</p>
+    <div class="field"><label for="prjName">Project name *</label><input id="prjName" type="text" maxlength="200" autocomplete="off" placeholder="e.g. Bathroom remodel"></div>
+    <div class="field"><label for="prjDesc">Description</label><textarea id="prjDesc" rows="3" maxlength="4000" placeholder="What the client wants done"></textarea></div>
+    <div class="field"><label for="prjProperty">Property address</label>
+      <div class="pm-prop-row"><select id="prjProperty"></select><button type="button" class="btn btn-light btn-sm" id="prjAddAddress">+ Add another address</button></div></div>
+    <div class="field"><label for="prjStage">Status</label><select id="prjStage"></select></div>
+    <div class="btn-row between">
+      <span></span>
+      <div class="btn-row">
+        <button type="button" class="btn btn-light" data-close="prjModal">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="prjSave">Add Project</button>
+      </div>
     </div>
   </form>
 </div>
@@ -899,29 +926,30 @@
 
 <div id="printView" class="print-view"></div>
 
-<script src="js/config.js?v=2026.12.07a"></script>
-<script src="js/docstyles.js?v=2026.12.07a"></script>
-<script src="js/core.js?v=2026.12.07a"></script>
-<script src="js/calc.js?v=2026.12.07a"></script>
-<script src="js/settings.js?v=2026.12.07a"></script>
-<script src="js/address.js?v=2026.12.07a"></script>
-<script src="js/categories.js?v=2026.12.07a"></script>
-<script src="js/services.js?v=2026.12.07a"></script>
-<script src="js/photos.js?v=2026.12.07a"></script>
-<script src="js/cloud.js?v=2026.12.07a"></script>
-<script src="js/estimates.js?v=2026.12.07a"></script>
-<script src="js/changeorders.js?v=2026.12.07a"></script>
-<script src="js/calendar.js?v=2026.12.07a"></script>
-<script src="js/crm.js?v=2026.12.07a"></script>
-<script src="js/clients.js?v=2026.12.07a"></script>
-<script src="js/calview.js?v=2026.12.07a"></script>
-<script src="js/invoices.js?v=2026.12.07a"></script>
-<script src="js/finance.js?v=2026.12.07a"></script>
-<script src="js/financials.js?v=2026.12.07a"></script>
-<script src="js/importer.js?v=2026.12.07a"></script>
-<script src="js/mail.js?v=2026.12.07a"></script>
-<script src="js/signing.js?v=2026.12.07a"></script>
-<script src="js/activity.js?v=2026.12.07a"></script>
-<script src="js/app.js?v=2026.12.07a"></script>
+<script src="js/config.js?v=2026.12.09a"></script>
+<script src="js/docstyles.js?v=2026.12.09a"></script>
+<script src="js/core.js?v=2026.12.09a"></script>
+<script src="js/calc.js?v=2026.12.09a"></script>
+<script src="js/settings.js?v=2026.12.09a"></script>
+<script src="js/address.js?v=2026.12.09a"></script>
+<script src="js/categories.js?v=2026.12.09a"></script>
+<script src="js/services.js?v=2026.12.09a"></script>
+<script src="js/photos.js?v=2026.12.09a"></script>
+<script src="js/cloud.js?v=2026.12.09a"></script>
+<script src="js/estimates.js?v=2026.12.09a"></script>
+<script src="js/changeorders.js?v=2026.12.09a"></script>
+<script src="js/calendar.js?v=2026.12.09a"></script>
+<script src="js/crm.js?v=2026.12.09a"></script>
+<script src="js/clients.js?v=2026.12.09a"></script>
+<script src="js/calview.js?v=2026.12.09a"></script>
+<script src="js/invoices.js?v=2026.12.09a"></script>
+<script src="js/projects.js?v=2026.12.09a"></script>
+<script src="js/finance.js?v=2026.12.09a"></script>
+<script src="js/financials.js?v=2026.12.09a"></script>
+<script src="js/importer.js?v=2026.12.09a"></script>
+<script src="js/mail.js?v=2026.12.09a"></script>
+<script src="js/signing.js?v=2026.12.09a"></script>
+<script src="js/activity.js?v=2026.12.09a"></script>
+<script src="js/app.js?v=2026.12.09a"></script>
 </body>
 </html>

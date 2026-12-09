@@ -11,11 +11,16 @@ Open it from the project window's tab, from the **💰 Profit** line on a CRM ca
 ## 💰 Financials page (menu)
 
 The **💰 Financials** item in the top menu shows every project at once:
-- company totals: revenue, costs, net profit, margin, collected from clients, outstanding client payments,
-  unpaid payroll, unexpected + rework losses (with how many jobs lose money or are over budget);
+- **profit counts only completed projects** (stage *Completed* or *Follow-up*): revenue, costs, net
+  profit, margin, unexpected + rework and "where the money goes" are for completed jobs. Jobs still in
+  progress are shown apart ("In Progress (not in profit)", their own totals row, and an
+  "In progress · not in profit" badge on the row), so a half-finished job never inflates or lowers profit;
+- cash figures count every project shown: collected from clients, outstanding client payments, unpaid
+  payroll;
 - where the money goes (costs by category across the projects shown);
 - one row per project: stage, revenue, costs, net profit, margin, collected, client owes, unpaid payroll,
-  budget (over / under the planned budget), plus a totals row;
+  budget (over / under the planned budget), plus totals rows (completed · in profit / in progress);
+- the CSV has a "Counted in profit" column;
 - search, stage filter (default: jobs, plus any project with costs recorded), "show only" (losing money,
   over budget, client still owes, unpaid payroll), sorting, and **⬇ Export CSV**.
 
@@ -27,16 +32,26 @@ calculation as the tab, so the numbers always match.
 1. **13 figures (KPI cards):** Total Project Revenue, Original Contract Value, Approved Additional
    Work, Total Material Costs, Total Labor Costs, Basic Expenses, Unexpected Expenses, Rework Costs,
    Total Project Costs, Net Profit, Profit Margin, Outstanding Client Payments, Unpaid Payroll.
-2. **Cash flow vs profitability:** two separate panels (see below).
-3. **Estimate vs actual:** Category | Planned | Actual | Difference for materials, labor, basic
+2. **💵 Client Payments (money received):** **💵 Record client payment** (top of the tab) or
+   **+ Record payment** in the section. Amount, date, method, note and **Recorded on**:
+   - one of the project's invoices (default: the one with a balance). The payment is saved **on that
+     invoice**, so the Invoices page, the invoice's paid / balance / status and the invoice history
+     follow. Paying more than the invoice balance asks first.
+   - **No invoice yet** (deposit / direct payment): saved on the project. When the invoice is made,
+     **Edit → Recorded on** moves it onto the invoice (moved, not copied: never counted twice).
+   The section lists every payment received (invoice payments, deposits, money received for additional
+   work), with total revenue, invoiced, received and remaining to collect. The same amount on the same
+   date again asks first.
+3. **Cash flow vs profitability:** two separate panels (see below).
+4. **Estimate vs actual:** Category | Planned | Actual | Difference for materials, labor, basic
    expenses, unexpected expenses, rework, total costs, revenue and net profit. Overruns are red
    ("Over budget" / "Below plan"), savings green ("Saved" / "Above plan"). **✎ Planned budget**
    sets the planned amounts.
-4. **Expense breakdown:** each cost category with its amount and its % of total costs.
-5. **Filters:** date from / to, category (also each basic-expense category), employee / supplier,
+5. **Expense breakdown:** each cost category with its amount and its % of total costs.
+6. **Filters:** date from / to, category (also each basic-expense category), employee / supplier,
    payment status. They filter the record lists and the transaction history; the figures at the top
    always show the whole project.
-6. **Sections**, each with **+ Add**, **Edit** and **✕** (delete):
+7. **Sections**, each with **+ Add**, **Edit** and **✕** (delete):
    - **Materials:** material, store / supplier, quantity, unit, unit price, total (qty × unit price),
      purchase date, paid / not paid, notes, attachments.
    - **Labor & Payroll:** employee / contractor, work description, work date, hours × hourly rate or
@@ -97,7 +112,8 @@ paid, and an expense incurred is not always paid: each is shown separately.
 |---|---|
 | Original contract | the project's linked estimate (Estimates) |
 | Change orders | the job's change orders (Estimates). Listed in Additional Work automatically. **+ Costs** adds expected costs and notes to one, linked to it, so it is never counted twice. |
-| Invoiced, client payments | the project's invoices and their payments (Invoices) |
+| Invoiced, client payments | the project's invoices and their payments (Invoices); a payment recorded in 💵 Client Payments on an invoice is saved on that invoice |
+| Deposits not on an invoice yet | stored on the CRM project (`finance.clientPayments`) |
 | Materials | the project's materials list (the same list the CRM card shows) |
 | Labor, expenses, rework, additional work, planned budget | stored on the CRM project (`finance`) |
 
@@ -120,7 +136,8 @@ finance: {
   unexpected: [{id, description, reason, amount, date, responsible, unpaid?, notes, …}],
   rework:     [{id, description, reason, responsible, laborCost, materialCost, date, unpaid?, notes, …}],
   additional: [{id, description, price, materialCost, laborCost, status, approvalDate,
-                payStatus, received?, changeOrderId?, date, notes, …}]
+                payStatus, received?, changeOrderId?, date, notes, …}],
+  clientPayments: [{id, date, amount, method, note?, createdAt, updatedAt}]  // only payments not on an invoice
 }
 ```
 
@@ -134,7 +151,7 @@ IndexedDB, with the project photos (owner `fin:<project id>:<record id>`). Like 
 not shared through the cloud yet and are not in the JSON backup.
 
 The lead's **History** records financial changes (record added / updated / deleted, payroll payments,
-planned budget updated).
+planned budget updated, client payment received / updated / deleted).
 
 ## Tests
 
