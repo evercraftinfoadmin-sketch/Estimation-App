@@ -41,7 +41,7 @@ function financialsFiltered(rows){
   const active=["job","started","completed","followup"];
   const list=rows
     .filter(r=>stage==="all" ? r.hasNumbers : stage==="active" ? active.includes(r.p.stage) || hasFinanceData(r.p) : r.p.stage===stage)
-    .filter(r=>!q || [r.p.clientName,r.p.address,r.p.estimateNumber,r.p.clientEmail,r.p.clientPhone].some(v=>String(v || "").toLowerCase().includes(q)))
+    .filter(r=>!q || [r.p.clientName,r.p.projectName,r.p.address,r.p.estimateNumber,r.p.clientEmail,r.p.clientPhone].some(v=>String(v || "").toLowerCase().includes(q)))
     .filter(r=>!show || (show==="loss" && r.s.netProfit<0) || (show==="over" && r.overBudget>0) ||
       (show==="owed" && r.s.clientBalance>0) || (show==="payroll" && r.s.unpaidPayroll>0));
   const name=r=>(r.p.clientName || r.p.address || "").toLowerCase();
@@ -103,7 +103,7 @@ function renderFinancialsPage(){
     : r.overBudget>0 ? `<span class="fin-badge fin-over">Over ${money(r.overBudget)}</span>`
     : r.overBudget<0 ? `<span class="fin-badge fin-save">Under ${money(-r.overBudget)}</span>` : `<span class="fin-badge fin-even">On plan</span>`;
   const rows=list.map(({p,s,...r})=>`<tr data-fin-project="${escapeHtml(p.id)}" class="fin-page-row${r.done?"":" fin-page-open"}">
-      <td data-label="Project"><b>${escapeHtml(p.clientName || p.address || "Unnamed client")}</b>${p.address && p.clientName ? `<div class="small">${escapeHtml(p.address)}</div>` : ""}${p.estimateNumber ? `<div class="small">${escapeHtml(p.estimateNumber)}</div>` : ""}</td>
+      <td data-label="Project"><b>${escapeHtml(p.clientName || p.address || "Unnamed client")}</b>${p.projectName ? `<div>📁 ${escapeHtml(p.projectName)}</div>` : ""}${p.address && p.clientName ? `<div class="small">${escapeHtml(p.address)}</div>` : ""}${p.estimateNumber ? `<div class="small">${escapeHtml(p.estimateNumber)}</div>` : ""}</td>
       <td data-label="Stage">${escapeHtml(stageLabel(p.stage))}${p.canceled ? ` <span class="fin-badge fin-over">Canceled</span>` : ""}${r.done ? `<div><span class="fin-badge fin-save">In profit</span></div>` : `<div><span class="fin-badge fin-even">In progress · not in profit</span></div>`}</td>
       <td data-label="Revenue" class="num">${money(s.totalRevenue)}</td>
       <td data-label="Costs" class="num">${money(s.totalCosts)}</td>

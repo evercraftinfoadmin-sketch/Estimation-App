@@ -430,24 +430,29 @@ async function deleteFinanceAttachmentsOfProject(projectId){
 let FIN_FILTER = {projectId:"", from:"", to:"", category:"", person:"", pay:""};
 let FIN_EDIT = null; // the record open in the form: {projectId, type, id, isNew, payments}
 
+// The lead window's tabs: 📋 Project (details), 📁 Projects (js/projects.js), 💰 Financial Dashboard.
 function showProjectTab(tab, section){
   const id=EDITING_PROJECT_ID;
-  const fin=tab==="finance" && !!id;
-  $("pmDetailsPane").hidden=fin;
-  $("pmFinancePane").hidden=!fin;
-  $("projectForm").classList.toggle("pm-wide",fin);
+  const t=id && (tab==="finance" || tab==="projects") ? tab : "details";
+  $("pmDetailsPane").hidden=t!=="details";
+  $("pmFinancePane").hidden=t!=="finance";
+  $("pmProjectsPane").hidden=t!=="projects";
+  $("projectForm").classList.toggle("pm-wide",t!=="details");
   document.querySelectorAll("#projectModal [data-pm-tab]").forEach(b=>{
-    const on=b.dataset.pmTab===(fin ? "finance" : "details");
+    const on=b.dataset.pmTab===t;
     b.classList.toggle("active",on);
     b.setAttribute("aria-selected",on ? "true" : "false");
   });
-  $("pmTabFinance").disabled=!id;
-  $("pmTabFinance").title=id ? "" : "Save the lead first, then add its financial records.";
-  if(fin){
+  for(const b of [$("pmTabFinance"),$("pmTabProjects")]){
+    b.disabled=!id;
+    b.title=id ? "" : "Save the lead first.";
+  }
+  if(t==="finance"){
     renderFinanceDashboard();
     const target=section && $("pmFinancePane").querySelector(`[data-fin-sec="${CSS.escape(section)}"]`);
     if(target) target.scrollIntoView({block:"start"});
   }
+  if(t==="projects") renderProjectsPane();
 }
 
 function finKpi(label, value, sub="", cls=""){

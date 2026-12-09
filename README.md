@@ -60,6 +60,14 @@ reports; with captions). A project can create an estimate pre-filled with the
 client, and a saved estimate can create (or open) its single CRM project. The estimate stays the
 source of truth for pricing.
 
+**Several projects per customer** (tab **📁 Projects** in the lead window): one customer, any number
+of separate jobs, each with its own name, description, property address, status, estimates, financials
+and history. **+ Add New Project** adds a job for the same customer (no duplicate lead or customer);
+**+ Create Estimate** in each project adds an estimate to that project; a project can hold several
+estimates, one of them the *main* estimate (contract value, invoice, financials). Leads made earlier as
+duplicates of the same customer can be added to the customer's projects (nothing is deleted).
+See [docs/MULTIPLE_PROJECTS.md](docs/MULTIPLE_PROJECTS.md).
+
 **Financial Dashboard** (tab **💰 Financial Dashboard** in every CRM project window): the money of
 one job in one place. See [docs/FINANCIAL_DASHBOARD.md](docs/FINANCIAL_DASHBOARD.md).
 - 13 figures at the top: total revenue, original contract, approved additional work, materials, labor,
@@ -158,6 +166,7 @@ js/services.js      services database & Services page
 js/estimates.js     Estimate Builder, Saved Estimates, Print/PDF, Email
 js/changeorders.js  change orders: numbering, credits, contract total, CRM / invoice / signing pieces
 js/crm.js           CRM pipeline and Estimate ↔ CRM links
+js/projects.js      📁 Projects tab: several projects per customer, several estimates per project
 js/financials.js    💰 Financials menu page (all projects, totals, CSV)
 js/finance.js       Financial Dashboard tab of a CRM project (records, calculations, filters, attachments)
 js/photos.js        CRM project photos (IndexedDB, resizing, gallery)

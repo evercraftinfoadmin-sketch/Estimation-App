@@ -154,7 +154,7 @@ function init(){
   wirePhotoEvents();
   wireImportEvents();
   wireInvoiceEvents();
-  wireFinanceEvents();
+  wireFinanceEvents(); wireProjectsEvents();
   wireFinancialsPage();
   wireMailEvents();
   wireCalendarEvents();
