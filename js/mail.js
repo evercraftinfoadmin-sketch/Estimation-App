@@ -19,6 +19,21 @@ function canSendFromCrm(){
   return !!(mailServiceUrl() && cloudConfig().appId && CLOUD.role && cloudSignInToken());
 }
 
+// Why the CRM cannot send by itself right now ("" when Gmail is the normal way: no mail service or no shared data).
+function crmSendBlockedReason(){
+  if(!mailServiceUrl() || !cloudConfig().appId || canSendFromCrm()) return "";
+  if(CLOUD.state==="no_access") return "Your account has no CRM access, so the CRM cannot send this email from the company Gmail. Ask an admin to give you access (Settings → Team).";
+  if(!cloudSignInToken() || CLOUD.state==="signed_out") return "You are signed out of the CRM, so it cannot send this email from the company Gmail. Click \"☁ Sign in\" at the top of the page, then send again.";
+  return `The CRM is not connected to the shared data right now${CLOUD.message ? ` (${CLOUD.message})` : ""}, so it cannot send this email from the company Gmail. Wait a moment or reload the page, then send again.`;
+}
+
+// Before falling back to Gmail when the CRM should send by itself: say why, and let the person choose.
+function confirmGmailFallback(){
+  const why=crmSendBlockedReason();
+  if(!why) return true;
+  return confirm(why+"\n\nOK: open Gmail and send from your own email instead.\nCancel: do not send now.");
+}
+
 // The PDF library draws the whole document as one tall picture, then slices it into pages.
 // Phones (iPhone Safari above all) cannot make very large pictures: they hand back an empty
 // one and the PDF comes out blank or cannot be opened. So the picture is kept within a safe

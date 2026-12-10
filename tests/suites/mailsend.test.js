@@ -12,7 +12,8 @@ const CONFIG={ base44AppId:TEST_APP_ID, base44AppBaseUrl:'https://preview--ci-te
   await ctx.route('https://cdn.jsdelivr.net/npm/html2pdf.js@0.14.0/**',r=>r.fulfill({path:require.resolve('html2pdf.js/dist/html2pdf.bundle.min.js'),contentType:'application/javascript'}));
   const p=await ctx.newPage();
   const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{if(m.type()==='error')errs.push(m.text());});
-  p.on('dialog',d=>d.accept());
+  const dialogs=[]; let dismissNext=false;
+  p.on('dialog',d=>{ dialogs.push(d.message()); if(dismissNext){ dismissNext=false; d.dismiss(); } else d.accept(); });
 
   // fake mail service, answered inside the page
   const svc={connected:true, reply:{status:200,body:null}, sent:[]};
@@ -40,9 +41,12 @@ const CONFIG={ base44AppId:TEST_APP_ID, base44AppBaseUrl:'https://preview--ci-te
   let got=await pdfOf(()=>p.click('#btnPdf'));
   const estNo=await p.evaluate(()=>getEstimateData().estimateNumber);
   ok(got.name===`EverCraft Home Improvement Estimate ${estNo}.pdf` && got.data.slice(0,5).toString()==='%PDF-' && got.data.length>20000,'Download PDF saves the estimate as a PDF file ('+got.name+', '+Math.round(got.data.length/1024)+' KB)');
-  // signed out: the Email button opens Gmail as before
+  // signed out: the CRM says why it cannot send by itself; Cancel sends nothing, OK opens Gmail
+  dismissNext=true; dialogs.length=0;
   await p.click('#btnEmail'); await p.waitForTimeout(300);
-  ok(await p.isHidden('#sendMailModal') && (await p.evaluate(()=>window.__opened.length))===1,'signed out: Email opens Gmail (no Send window)');
+  ok(dialogs.length===1 && /signed out of the CRM/.test(dialogs[0]) && /Sign in/.test(dialogs[0]) && (await p.evaluate(()=>window.__opened.length))===0,'signed out: Email says the CRM cannot send by itself and how to fix it; Cancel opens nothing');
+  await p.click('#btnEmail'); await p.waitForTimeout(300);
+  ok(await p.isHidden('#sendMailModal') && (await p.evaluate(()=>window.__opened.length))===1,'signed out: OK opens Gmail (no Send window)');
 
   // signed in with CRM access
   await p.evaluate(()=>{ CLOUD.role='member'; localStorage.setItem(CLOUD_TOKEN_KEY,'tok-ann'); window.__opened=[]; });

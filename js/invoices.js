@@ -725,6 +725,7 @@ function emailInvoice(inv){
     downloadPdfsForGmail([{filename:invoicePdfName(inv),render:()=>renderInvoicePrint(inv)}]);
   };
   if(!canSendFromCrm()){
+    if(!confirmGmailFallback()) return;
     if(!sign || !confirm("Include the Certificate of Completion for the client to sign?")) return viaGmail();
     showToast("Preparing the Certificate of Completion…");
     return sign.create().then(res=>{
