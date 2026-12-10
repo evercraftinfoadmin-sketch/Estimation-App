@@ -30,6 +30,7 @@ const MAX_TEXT = 100000;
 const EMAIL_RE = /^[^\s@<>()",;:\\[\]]+@[^\s@<>()",;:\\[\]]+\.[A-Za-z]{2,}$/;
 
 let ACCESS = { token: "", exp: 0 }; // short-lived Gmail access token, reused while valid
+let REFUSED = ""; // Google's reason when it last refused the saved permission (e.g. invalid_grant), "" otherwise
 
 export default {
   async fetch(request, env) {
@@ -47,8 +48,11 @@ async function route(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
   if (url.pathname === "/" || url.pathname === "/status") {
     const saved = await savedGmail(env);
-    const calendar = !!saved && hasCalendarScopes(saved.scope);
-    return json({ service: "EverCraft CRM mail", connected: !!saved, sender: env.ALLOWED_SENDER, calendar }, 200, cors);
+    // Saved is not enough: Google can cancel the permission (password change, access removed, an app
+    // still in "Testing" after 7 days). Ask Google, so the CRM says so before anyone presses Send.
+    const expired = !!saved && !(await gmailAccessToken(env, saved)) && !!REFUSED;
+    const calendar = !!saved && !expired && hasCalendarScopes(saved.scope);
+    return json({ service: "EverCraft CRM mail", connected: !!saved && !expired, expired, sender: env.ALLOWED_SENDER, calendar }, 200, cors);
   }
   if (url.pathname === "/setup" && request.method === "GET") return setupPage(url, env);
   if (url.pathname === "/oauth/start" && request.method === "GET") return oauthStart(url, env);
@@ -212,7 +216,10 @@ async function gmailAccessToken(env, saved) {
     body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: saved.refresh_token, grant_type: "refresh_token" })
   });
   const t = await r.json().catch(() => ({}));
-  if (!r.ok || !t.access_token) return "";
+  // invalid_grant / unauthorized_client: the saved permission no longer works, it must be connected again.
+  // Anything else (Google busy, network) is not remembered as a refusal.
+  if (!r.ok || !t.access_token) { REFUSED = /invalid_grant|unauthorized_client|invalid_client/.test(String(t.error || "")) ? String(t.error) : ""; return ""; }
+  REFUSED = "";
   ACCESS = { token: t.access_token, exp: Date.now() + (Number(t.expires_in) || 3600) * 1000 };
   return ACCESS.token;
 }

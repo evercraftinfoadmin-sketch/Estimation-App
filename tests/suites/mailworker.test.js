@@ -144,6 +144,11 @@ global.fetch=async(url,opts={})=>{
   r=await mod2.default.fetch(new Request(W+'/send',{method:'POST',headers:{'Content-Type':'application/json',Origin:ORIGIN,Authorization:'Bearer tok-member'},body:JSON.stringify(good)}),E2);
   j=await r.json();
   ok(r.status===503 && /connect it again/.test(j.error),'a revoked Gmail permission asks an admin to reconnect');
+  j=await (await mod2.default.fetch(new Request(W+'/status'),E2)).json();
+  ok(j.connected===false && j.expired===true && j.calendar===false,'status: a permission Google cancelled reads as expired, not connected');
+  refreshOk=true;
+  j=await (await mod2.default.fetch(new Request(W+'/status'),E2)).json();
+  ok(j.connected===true && j.expired===false,'status: a working permission reads as connected');
 
   // header encoding helper
   ok(mod.encodeHeader('Plain subject')==='Plain subject' && mod.encodeHeader('Ж'.repeat(40)).split('\r\n ').length>1,'long non-English headers are split into several encoded parts');

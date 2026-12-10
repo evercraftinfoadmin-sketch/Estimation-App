@@ -179,7 +179,9 @@ function openSendMail(mail){
     }else{
       $("smFrom").textContent="From: the company Gmail";
       $("smSend").disabled=true;
-      setSendStatus("The company Gmail is not connected to the CRM yet. Use \"Open in Gmail instead\".",true);
+      setSendStatus(s && s.expired
+        ? "Google cancelled the CRM's permission to send from the company Gmail, so it must be connected again (see docs/EMAIL_SENDING.md, step 5). Until then use \"Open in Gmail instead\"."
+        : "The company Gmail is not connected to the CRM yet. Use \"Open in Gmail instead\".",true);
     }
   }).catch(()=>{
     if(SEND_MAIL===mail) $("smFrom").textContent="From: the company Gmail";
