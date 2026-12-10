@@ -14,8 +14,10 @@ The CRM's **Send** window emails estimates and invoices (with the PDF attached) 
 
 - Only the CRM's web addresses may call the service, only signed-in team members can send, at most
   300 emails per person per day. Only EverCraft.pro@gmail.com can be connected.
-- If the service is not set up, not connected, or the person is signed out, the Email button opens
-  Gmail as before ("Open in Gmail instead" is also in the Send window).
+- If the person is signed out, the Email button opens the sign-in window and the email is sent from
+  the CRM right after signing in (it never quietly switches to the person's own Gmail). Without the
+  mail service (`mailServiceUrl` empty) the Email button opens Gmail. "Open in Gmail instead" stays
+  in the Send window for when the person chooses it.
 - Everything else (sign-in, leads, estimates, invoices) stays on Base44.
 
 ## One-time setup

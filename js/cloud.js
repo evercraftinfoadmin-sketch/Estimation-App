@@ -730,7 +730,7 @@ function renderCloudStatus(){
 }
 
 function handleCloudChipClick(){
-  if(CLOUD.state==="signed_out") return openCloudLogin();
+  if(CLOUD.state==="signed_out") return openCloudLogin(null);
   if(CLOUD.state==="no_access"){
     alert(`Signed in as ${CLOUD.user && CLOUD.user.email}.\n\nThis account has no access to the company data yet. Ask an admin to give you access (Settings → Team Access).`);
     return;
@@ -745,7 +745,12 @@ function cloudApiUrl(pth){
   return `${(cfg.serverUrl || "https://base44.app").replace(/\/$/,"")}/api/apps/${cfg.appId}${pth}`;
 }
 
-function openCloudLogin(){
+let CLOUD_AFTER_SIGN_IN = null; // e.g. the email to send once signed in (js/mail.js)
+
+function openCloudLogin(after, note){
+  CLOUD_AFTER_SIGN_IN=typeof after==="function" ? after : null;
+  $("cloudLoginNote").textContent=note || "";
+  $("cloudLoginNote").hidden=!note;
   $("cloudLoginError").textContent="";
   openModal("cloudLoginModal");
   // Only if the person has not already started typing in the window (slow phones, password managers).
@@ -770,6 +775,9 @@ async function submitCloudLogin(){
     cloudUseToken(body.access_token);
     closeModal("cloudLoginModal");
     await startCloudSession();
+    const after=CLOUD_AFTER_SIGN_IN;
+    CLOUD_AFTER_SIGN_IN=null;
+    if(after && CLOUD.role) after();
   }catch(e){
     err.textContent="Could not reach the sign-in service. Check the internet connection.";
   }finally{

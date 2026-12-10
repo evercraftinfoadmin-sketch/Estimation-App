@@ -16,7 +16,8 @@ fs.mkdirSync(OUT, { recursive: true });
 const TEST_APP_ID = 'ci-test-app-000000000000';
 const CONFIGS = {
   local: { base44AppId: '' },
-  shared: { base44AppId: TEST_APP_ID, base44AppBaseUrl: 'https://preview--ci-test.base44.invalid', base44ServerUrl: 'https://preview--ci-test.base44.invalid' }
+  // No mail service here: the Gmail way is tested; sending from the CRM has its own suite (mailsend).
+  shared: { base44AppId: TEST_APP_ID, base44AppBaseUrl: 'https://preview--ci-test.base44.invalid', base44ServerUrl: 'https://preview--ci-test.base44.invalid', mailServiceUrl: '' }
 };
 
 // Replaces window.EVERCRAFT_CONFIG (set by js/config.js) with the test values.

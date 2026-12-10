@@ -717,6 +717,7 @@ function buildInvoiceEmailSummary(inv){
 }
 
 function emailInvoice(inv){
+  if(crmSendNeedsSignIn(()=>emailInvoice(inv))) return;
   const subject=`${companyName()} Invoice ${inv.invoiceNumber} - ${inv.address || inv.clientName || "Project"}`;
   const sign=completionSignOption(inv);
   const viaGmail=(to=inv.clientEmail,subj=subject,extraText="")=>{
@@ -725,7 +726,6 @@ function emailInvoice(inv){
     downloadPdfsForGmail([{filename:invoicePdfName(inv),render:()=>renderInvoicePrint(inv)}]);
   };
   if(!canSendFromCrm()){
-    if(!confirmGmailFallback()) return;
     if(!sign || !confirm("Include the Certificate of Completion for the client to sign?")) return viaGmail();
     showToast("Preparing the Certificate of Completion…");
     return sign.create().then(res=>{

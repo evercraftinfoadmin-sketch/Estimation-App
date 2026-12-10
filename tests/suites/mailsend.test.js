@@ -41,12 +41,19 @@ const CONFIG={ base44AppId:TEST_APP_ID, base44AppBaseUrl:'https://preview--ci-te
   let got=await pdfOf(()=>p.click('#btnPdf'));
   const estNo=await p.evaluate(()=>getEstimateData().estimateNumber);
   ok(got.name===`EverCraft Home Improvement Estimate ${estNo}.pdf` && got.data.slice(0,5).toString()==='%PDF-' && got.data.length>20000,'Download PDF saves the estimate as a PDF file ('+got.name+', '+Math.round(got.data.length/1024)+' KB)');
-  // signed out: the CRM says why it cannot send by itself; Cancel sends nothing, OK opens Gmail
-  dismissNext=true; dialogs.length=0;
+  // signed out: no Gmail; the sign-in window opens, and the email goes on right after signing in
+  await p.route('**/auth/login',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({access_token:'tok-ann'})}));
   await p.click('#btnEmail'); await p.waitForTimeout(300);
-  ok(dialogs.length===1 && /signed out of the CRM/.test(dialogs[0]) && /Sign in/.test(dialogs[0]) && (await p.evaluate(()=>window.__opened.length))===0,'signed out: Email says the CRM cannot send by itself and how to fix it; Cancel opens nothing');
-  await p.click('#btnEmail'); await p.waitForTimeout(300);
-  ok(await p.isHidden('#sendMailModal') && (await p.evaluate(()=>window.__opened.length))===1,'signed out: OK opens Gmail (no Send window)');
+  ok(await p.isVisible('#cloudLoginModal') && (await p.textContent('#cloudLoginNote')).includes('company Gmail') && (await p.evaluate(()=>window.__opened.length))===0 && await p.isHidden('#sendMailModal'),'signed out: Email opens the sign-in window (not Gmail)');
+  await p.click('#cloudLoginModal [data-close]');
+  await p.evaluate(()=>{ CLOUD.client.auth.me=()=>Promise.resolve({id:'u1',email:'ann@x.com',crm_role:'member'}); });
+  await p.click('#btnEmail');
+  await p.fill('#cloudLoginEmail','ann@x.com'); await p.fill('#cloudLoginPassword','pw');
+  await p.click('#cloudLoginSubmit');
+  await p.waitForFunction(()=>document.getElementById('sendMailModal').classList.contains('open'),null,{timeout:10000}).catch(()=>{});
+  ok(await p.isVisible('#sendMailModal') && (await p.evaluate(()=>window.__opened.length))===0,'after signing in, the Send window opens by itself (still no Gmail)');
+  await p.click('#sendMailModal [data-close]').catch(()=>{});
+  await p.evaluate(()=>closeModal('sendMailModal'));
 
   // signed in with CRM access
   await p.evaluate(()=>{ CLOUD.role='member'; localStorage.setItem(CLOUD_TOKEN_KEY,'tok-ann'); window.__opened=[]; });

@@ -1221,13 +1221,14 @@ function wireOptionPick(){
 }
 
 function emailEstimateOptions(ds){
+  if(crmSendNeedsSignIn(()=>emailEstimateOptions(ds))) return;
   const first=ds[0];
   const subject=`${companyName()} Estimate - ${ds.length} options - ${first.address || first.clientName || "Project"}`;
   ds.forEach(d=>issueEstimateNumber(d.estimateNumber));
   const files=ds.map(d=>({filename:estimatePdfName(d),render:()=>renderPrintView(d)}));
   const markSent=via=>ds.forEach(d=>markEstimateSent(d.id,via));
   const viaGmail=(to=first.clientEmail,subj=subject)=>{ openMailto(to,subj,buildOptionsEmailSummary(ds)); markSent("Gmail"); downloadPdfsForGmail(files); };
-  if(!canSendFromCrm()) return confirmGmailFallback() ? viaGmail() : undefined;
+  if(!canSendFromCrm()) return viaGmail();
   openSendMail({
     title:`Send ${ds.length} options (${ds.map(d=>d.estimateNumber).join(", ")})`,
     to:first.clientEmail, subject, text:buildOptionsEmailSummary(ds),
@@ -1259,12 +1260,13 @@ async function emailEstimate(){
 
 // One estimate (or one option of an offer) by email, with its PDF.
 function emailOneEstimate(d){
+  if(crmSendNeedsSignIn(()=>emailOneEstimate(d))) return;
   const kind=d.changeOrderOf ? "Change Order" : "Estimate";
   const subject=`${companyName()} ${kind} ${d.estimateNumber}${d.optionLabel && d.optionGroup ? ` (${d.optionLabel})` : ""} - ${d.address || d.clientName || "Project"}`;
   issueEstimateNumber(d.estimateNumber);
   const pdf={filename:estimatePdfName(d),render:()=>renderPrintView(d)};
   const viaGmail=(to=d.clientEmail,subj=subject)=>{ openMailto(to,subj,buildEmailSummary(d)); markEstimateSent(d.id,"Gmail"); downloadPdfsForGmail([pdf]); };
-  if(!canSendFromCrm()) return confirmGmailFallback() ? viaGmail() : undefined;
+  if(!canSendFromCrm()) return viaGmail();
   openSendMail({
     title:`Send ${kind.toLowerCase()} ${d.estimateNumber}`,
     to:d.clientEmail, subject, text:buildEmailSummary(d),

@@ -1,6 +1,6 @@
 /* Sending estimates and invoices from the company Gmail through the CRM mail service
    (worker/ on Cloudflare). The PDF is made here from the print layout and attached.
-   Without the service (or signed out) the Email button opens Gmail as before (openMailto). */
+   Without the service the Email button opens Gmail (openMailto); signed out, it asks to sign in first. */
 
 const HTML2PDF_CDN = "https://cdn.jsdelivr.net/npm/html2pdf.js@0.14.0/dist/html2pdf.bundle.min.js";
 let SEND_MAIL = null; // the email being sent: {to, subject, text, filename, render, attach, sign, fallback, onSent}
@@ -19,19 +19,27 @@ function canSendFromCrm(){
   return !!(mailServiceUrl() && cloudConfig().appId && CLOUD.role && cloudSignInToken());
 }
 
-// Why the CRM cannot send by itself right now ("" when Gmail is the normal way: no mail service or no shared data).
-function crmSendBlockedReason(){
-  if(!mailServiceUrl() || !cloudConfig().appId || canSendFromCrm()) return "";
-  if(CLOUD.state==="no_access") return "Your account has no CRM access, so the CRM cannot send this email from the company Gmail. Ask an admin to give you access (Settings → Team).";
-  if(!cloudSignInToken() || CLOUD.state==="signed_out") return "You are signed out of the CRM, so it cannot send this email from the company Gmail. Click \"☁ Sign in\" at the top of the page, then send again.";
-  return `The CRM is not connected to the shared data right now${CLOUD.message ? ` (${CLOUD.message})` : ""}, so it cannot send this email from the company Gmail. Wait a moment or reload the page, then send again.`;
+// Is the CRM meant to send by itself (mail service on, shared data on)? Then email never goes through Gmail.
+function crmSendsMail(){
+  return !!(mailServiceUrl() && cloudConfig().appId);
 }
 
-// Before falling back to Gmail when the CRM should send by itself: say why, and let the person choose.
-function confirmGmailFallback(){
-  const why=crmSendBlockedReason();
-  if(!why) return true;
-  return confirm(why+"\n\nOK: open Gmail and send from your own email instead.\nCancel: do not send now.");
+/* The CRM sends from the company Gmail itself. If it cannot right now (signed out, no access,
+   still connecting), it says so instead of opening Gmail; when signed out, the sign-in window opens
+   and the email is sent right after signing in. resend: the action to run again after signing in.
+   Returns true when the email cannot be sent by the CRM yet (the caller stops). */
+function crmSendNeedsSignIn(resend){
+  if(!crmSendsMail() || canSendFromCrm()) return false;
+  if(CLOUD.state==="no_access"){
+    alert("Your account has no CRM access, so the CRM cannot send this email from the company Gmail. Ask an admin to give you access (Settings → Team).");
+    return true;
+  }
+  if(!cloudSignInToken() || CLOUD.state==="signed_out"){
+    openCloudLogin(resend,"Sign in to send this email from the company Gmail. It is sent as soon as you are signed in.");
+    return true;
+  }
+  alert(`The CRM is not connected to the shared data right now${CLOUD.message ? ` (${CLOUD.message})` : ""}, so it cannot send this email yet. Wait a moment or reload the page, then send again.`);
+  return true;
 }
 
 // The PDF library draws the whole document as one tall picture, then slices it into pages.
