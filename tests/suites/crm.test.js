@@ -454,9 +454,21 @@ const money = n => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigi
   // ---------- Mobile layout ----------
   await p.setViewportSize({ width: 390, height: 844 });
   await nav('crm');
-  const scroll = await p.evaluate(() => { const k = document.getElementById('crmBoard'); return k.scrollWidth > k.clientWidth; });
+  const shownCols = () => p.evaluate(() => [...document.querySelectorAll('#crmBoard .kanban-col')].filter(c => getComputedStyle(c).display !== 'none').map(c => c.dataset.stage));
+  const tabsShown = await p.evaluate(() => getComputedStyle(document.getElementById('crmStageTabs')).display !== 'none'
+    && document.querySelectorAll('#crmStageTabs .kanban-tab').length === 6);
+  const firstCols = await shownCols();
+  await p.click('#crmStageTabs .kanban-tab[data-stage="job"]');
+  const jobCols = await shownCols();
+  const selected = await p.evaluate(() => document.querySelector('#crmStageTabs .kanban-tab[aria-selected="true"]').dataset.stage);
   const pageScroll = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
-  ok(scroll && pageScroll, 'mobile: Kanban scrolls horizontally, page does not');
+  ok(tabsShown && firstCols.length === 1 && jobCols.join() === 'job' && selected === 'job' && pageScroll,
+    'mobile: stage tabs show one CRM stage at a time, page does not scroll sideways ' + JSON.stringify({ tabsShown, firstCols, jobCols, selected, pageScroll }));
+  await p.setViewportSize({ width: 1280, height: 900 });
+  ok(await p.evaluate(() => getComputedStyle(document.getElementById('crmStageTabs')).display === 'none'
+    && [...document.querySelectorAll('#crmBoard .kanban-col')].every(c => getComputedStyle(c).display !== 'none')),
+    'desktop: no stage tabs, all six columns shown');
+  await p.setViewportSize({ width: 390, height: 844 });
   await nav('builder');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'mobile: builder has no horizontal page scroll');
 

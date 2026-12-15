@@ -16,6 +16,12 @@ function showPage(name){
     btn.classList.toggle("active",btn.dataset.page===name);
     btn.setAttribute("aria-current",btn.dataset.page===name ? "page" : "false");
   });
+  // On a phone the menu is one scrolling row: bring the open page's button into view.
+  const nav=$("mainNav"), current=nav.querySelector(".active");
+  if(current && nav.scrollWidth>nav.clientWidth){
+    const box=nav.getBoundingClientRect(), b=current.getBoundingClientRect();
+    nav.scrollLeft+=(b.left-box.left)-(box.width-b.width)/2;
+  }
   if(location.hash!=="#"+hash) history.replaceState(null,"","#"+hash);
 
   if(name==="estimates") renderSavedEstimates();
@@ -112,6 +118,7 @@ function wireEvents(){
   $("crmFolder").addEventListener("change",renderCrmBoard);
   $("crmBoard").addEventListener("click",handleCrmBoard);
   $("crmBoard").addEventListener("change",handleCrmBoard);
+  $("crmStageTabs").addEventListener("click",e=>{ const t=e.target.closest(".kanban-tab"); if(t) selectCrmMobileStage(t.dataset.stage); });
   $("btnNewLead").addEventListener("click",()=>openProjectModal(null));
   $("projectForm").addEventListener("submit",e=>{ e.preventDefault(); saveProjectForm(); });
   $("projectModal").addEventListener("click",handleProjectModalClick);
