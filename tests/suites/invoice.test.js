@@ -4,7 +4,7 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
 (async()=>{
   const b=await launch(); const p=await b.newPage({viewport:{width:1360,height:1000}});
   const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{if(m.type()==='error')errs.push(m.text());});
-  const dialogs=[]; p.on('dialog',d=>{dialogs.push(d.message()); d.accept();});
+  const dialogs=[]; let answer=true; p.on('dialog',d=>{dialogs.push(d.message()); if(d.type()==='confirm' && !answer){ answer=true; d.dismiss(); } else d.accept();});
   await p.addInitScript(()=>{ window.__prints=0; window.print=()=>{window.__prints++;}; });
   await p.goto(FILE);
   const year=Number(pacificDate().slice(0,4));
@@ -26,11 +26,16 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   await p.click('#mainNav [data-page=estimates]');
   const invBtn=p.locator('#estimatesBody tr',{hasText:est.estimateNumber}).locator('[data-action=invoice]');
   ok((await invBtn.textContent())==='Make Invoice','saved estimate offers Make Invoice');
+  answer=false; await invBtn.click();
+  ok(dialogs.at(-1).includes('is not signed yet') && !(await p.isVisible('#invoiceModal')) && (await p.evaluate(id=>getEstimate(id).status,est.id))!=='accepted',
+    'an unsigned estimate: Cancel makes no invoice and keeps its status');
+  await p.locator('#estimatesBody tr',{hasText:est.estimateNumber}).locator('[data-action=status]').selectOption('rejected');
   await invBtn.click();
-  ok(dialogs.at(-1).includes('is not signed yet') && !(await p.isVisible('#invoiceModal')),'a draft (unsigned) estimate cannot be invoiced yet');
-  await p.locator('#estimatesBody tr',{hasText:est.estimateNumber}).locator('[data-action=status]').selectOption('accepted');
+  ok(dialogs.at(-1).includes('marked Rejected') && !(await p.isVisible('#invoiceModal')),'a rejected estimate is never invoiced');
+  await p.locator('#estimatesBody tr',{hasText:est.estimateNumber}).locator('[data-action=status]').selectOption('sent');
   await invBtn.click();
-  ok(await p.isVisible('#invoiceModal'),'invoice editor opens');
+  ok(dialogs.at(-1).includes('mark it Accepted') && await p.isVisible('#invoiceModal') && (await p.evaluate(id=>getEstimate(id).status,est.id))==='accepted',
+    'an unsigned (Sent) estimate: OK marks it Accepted and opens the invoice editor');
   ok(await p.inputValue('#invNumber')===`INV-${year}-1001` && await p.inputValue('#invClientName')==='Ann Lee' && await p.inputValue('#invAddress')==='1 Main St','invoice # INV-YEAR-1001, client and address copied');
   ok(await p.locator('#invItems tr[data-id]').count()===1 && await p.locator('#invItems [data-f=name]').inputValue()==='Interior Painting','estimate lines copied');
   ok((await p.innerText('#invTotals')).includes('$3,000.00') && await p.textContent('#invBalance')==='$3,000.00','invoice total equals the estimate total ($3,000), balance due $3,000');
