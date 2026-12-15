@@ -1,0 +1,28 @@
+{
+ "name": "Photo",
+ "type": "object",
+ "description": "CRM project photos and Financial Dashboard attachments (js/photocloud.js). The image file is in the app's PRIVATE file storage (file_uri); the app shows it through a short-lived signed link. legacy_id = app id (ph-xxxx or att-xxxx). owner = 'project:<CrmProject.legacy_id>' or 'fin:<CrmProject.legacy_id>:<record id>'.",
+ "properties": {
+  "legacy_id": {"type": "string", "description": "App id of the photo (unique)"},
+  "owner": {"type": "string", "description": "project:<id> or fin:<projectId>:<recordId>"},
+  "name": {"type": "string", "description": "Original file name"},
+  "caption": {"type": "string"},
+  "type": {"type": "string", "description": "MIME type (image/jpeg, application/pdf, ...)"},
+  "size": {"type": "number", "description": "Bytes"},
+  "width": {"type": "number"},
+  "height": {"type": "number"},
+  "file_uri": {"type": "string", "description": "Private file address from Core.UploadPrivateFile"},
+  "createdAt": {"type": "string", "description": "When it was added (ISO)"},
+  "version": {"type": "integer", "default": 1},
+  "extra": {"type": "object", "additionalProperties": true},
+  "deletedAt": {"type": "string", "description": "Soft delete timestamp (ISO). Admins only.",
+   "rls": {"write": {"$or": [{"user_condition": {"data.crm_role": "owner"}}, {"user_condition": {"data.crm_role": "admin"}}]}}}
+ },
+ "required": ["legacy_id", "owner"],
+ "rls": {
+  "read": {"$or": [{"user_condition": {"data.crm_role": "owner"}}, {"user_condition": {"data.crm_role": "admin"}}, {"user_condition": {"data.crm_role": "member"}}]},
+  "create": {"$or": [{"user_condition": {"data.crm_role": "owner"}}, {"user_condition": {"data.crm_role": "admin"}}, {"user_condition": {"data.crm_role": "member"}}]},
+  "update": {"$or": [{"user_condition": {"data.crm_role": "owner"}}, {"user_condition": {"data.crm_role": "admin"}}, {"user_condition": {"data.crm_role": "member"}}]},
+  "delete": {"$or": [{"user_condition": {"data.crm_role": "owner"}}, {"user_condition": {"data.crm_role": "admin"}}]}
+ }
+}

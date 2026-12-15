@@ -407,6 +407,7 @@ async function addFinanceAttachments(projectId, recordId, files){
       caption:"", blob, type, size:blob.size || 0, width, height, createdAt:new Date(base+i).toISOString()});
   }
   if(records.length) await putPhotos(records);
+  if(records.length && typeof photoCloudChanged==="function") photoCloudChanged();
   return {added:records.length, failed};
 }
 
@@ -1325,15 +1326,18 @@ async function handleFinAttachClick(e){
   if(btn.dataset.finAtt==="view"){
     const a=await getPhoto(attId);
     if(!a) return;
-    const url=URL.createObjectURL(a.blob);
+    const img=await photoDisplayUrl(a);
+    if(!img){ alert(typeof CLOUD!=="undefined" && CLOUD.role ? "This attachment cannot be opened right now. Try again in a minute." : "Sign in to the shared CRM to open this attachment."); return; }
+    const url=img.url;
     if(String(a.type || "").startsWith("image/")) openPhotoViewer(url,a.name);
     else{
       const link=document.createElement("a");
       link.href=url; link.target="_blank"; link.rel="noopener"; link.download=a.name || "attachment";
       document.body.appendChild(link); link.click(); link.remove();
     }
-    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    if(img.revoke) setTimeout(()=>URL.revokeObjectURL(url),60000);
   }else if(btn.dataset.finAtt==="delete"){
+    if(await photoDeleteRefused(attId)) return;
     if(!confirm("Delete this attachment?")) return;
     await deletePhotoIds([attId]);
     await renderFinFormAttachments();

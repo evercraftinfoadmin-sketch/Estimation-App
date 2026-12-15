@@ -163,3 +163,23 @@ them; only owners/admins can change or (soft) delete them.
 Until the table exists in an app, the CRM keeps working and the history stays on each device
 (the sync shows "Activity: … is the table set up in Base44?"). After the table is created, each
 device uploads the events it recorded since it first synced the history.
+
+## Photo table (shared photos and attachments)
+
+CRM project photos and the Financial Dashboard's attachments are shared through the **Photo**
+table (`docs/base44-photo-entity.json`) and the Base44 app's **private** file storage
+(js/photocloud.js):
+
+- The image goes to private storage with `Core.UploadPrivateFile`; the Photo record keeps its
+  `file_uri`, owner (`project:<id>` or `fin:<projectId>:<recordId>`), name, caption and size.
+  No image data is stored in the record.
+- Other devices get the record, and download the image through a short-lived signed link
+  (`Core.CreateFileSignedUrl`, 1 hour) the first time it is shown; it is then kept on that device.
+- Photos that were only on a device (taken before this existed) upload by themselves after
+  sign-in, 3 per sync, so a device with many photos finishes over several minutes. The cloud chip
+  shows "uploading photos: N to go" meanwhile. Keep the CRM open on that device until it is done.
+- Captions sync. Deleting marks the record deleted (`deletedAt`) and removes it from other
+  devices; like other shared records, only owners and admins can delete shared photos.
+
+Until the table exists in an app, the CRM keeps working and photos stay on each device (the sync
+shows "Photo: … is the table set up in Base44?").
