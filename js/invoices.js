@@ -204,8 +204,17 @@ function makeInvoiceForEstimate(estimateId){
   if(existing){ openInvoiceEditor(existing.id); return true; }
   if(est.legacy){ alert("This estimate was made with the old calculator. Open it, re-enter its services and save it first."); return false; }
   if(!estimateIsAgreed(est)){
-    alert(`Estimate ${est.estimateNumber} is not signed yet.\n\nAn invoice is made from a signed estimate (the contract). Send it for signature, or set its status to Accepted when the client agreed another way, then make the invoice.`);
-    return false;
+    // The client often agrees without signing online (a deposit paid, a paper contract): one
+    // step marks the estimate Accepted and makes the invoice. A rejected estimate is never billed.
+    if(est.status==="rejected"){
+      alert(`Estimate ${est.estimateNumber} is marked Rejected, so no invoice is made from it.\n\nIf the client agreed after all, set its status to Accepted first.`);
+      return false;
+    }
+    if(!confirm(`Estimate ${est.estimateNumber} is not signed yet.\n\nAn invoice is made from an agreed estimate (the contract). If the client agreed another way (deposit paid, paper contract, by phone), press OK to mark it Accepted and make the invoice.\n\nPress Cancel to send it for signature first.`)) return false;
+    setEstimateStatus(est.id,"accepted");
+    const agreed=getEstimate(est.id);
+    if(!estimateIsAgreed(agreed)) return false;
+    return makeInvoiceForEstimate(agreed.id);
   }
   openInvoiceEditor(null, invoiceFromEstimate(est));
   return true;

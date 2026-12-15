@@ -31,8 +31,8 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   // One client, two estimates (two contracts at two properties).
   const e1=await makeEstimate('1 Main St','painting','Interior Painting',1000,3);   // $3,000
   ok(await p.isVisible('#btnInvoice') && (await p.textContent('#btnInvoice')).includes('Make Invoice'),'Estimate page: a saved estimate shows Make Invoice');
-  await p.click('#btnInvoice');
-  ok(dialogs.at(-1).includes('is not signed yet') && !(await p.isVisible('#invoiceModal')),'an unsigned (draft) estimate cannot be invoiced: the user is told why');
+  answer=false; await p.click('#btnInvoice');
+  ok(dialogs.at(-1).includes('is not signed yet') && !(await p.isVisible('#invoiceModal')),'an unsigned (draft) estimate: the user is told why, and Cancel makes no invoice');
   const e2=await makeEstimate('9 Oak Ave','drywall','Drywall Repair',5,400);      // $2,000
   ok(e1.id!==e2.id && e1.clientName===e2.clientName,'two estimates for the same client');
 
