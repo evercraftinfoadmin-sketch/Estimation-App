@@ -864,6 +864,7 @@ function handleProjectModalClick(event){
   else if(el.dataset.pmAction==="create-estimate-new"){ if(confirmLeavePmForm()) createEstimateFromProject(EDITING_PROJECT_ID,{fresh:true}); }
   else if(el.dataset.pmAction==="projects") showProjectTab("projects");
   else if(el.dataset.pmAction==="create-co"){ const p=getProject(EDITING_PROJECT_ID); if(p && p.estimateId) createChangeOrder(p.estimateId); }
+  else if(el.dataset.pmAction==="co-invoice"){ const p=getProject(EDITING_PROJECT_ID); closeModal("projectModal"); if(!makeInvoiceForEstimate(el.dataset.id) && p) openProjectModal(p.id); }
   else if(el.dataset.pmAction==="make-invoice"){ const p=getProject(EDITING_PROJECT_ID); if(p && p.estimateId){ closeModal("projectModal"); if(!makeInvoiceForEstimate(p.estimateId)) openProjectModal(p.id); } }
   else if(el.dataset.pmAction==="open-co"){ closeModal("projectModal"); openEstimate(el.dataset.id); }
   else if(el.dataset.pmAction==="calendar-sync") syncProjectCalendarNow(EDITING_PROJECT_ID);

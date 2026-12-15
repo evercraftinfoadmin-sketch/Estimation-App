@@ -73,7 +73,7 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   // Accepting it: the project total follows; the card and the project window show it.
   await p.click('#mainNav [data-page=estimates]');
   const coRow=p.locator('#estimatesBody tr',{hasText:orig.estimateNumber+'-CO1'});
-  ok((await coRow.innerText()).includes('Change Order 1') && await coRow.locator('[data-action=invoice]').count()===0,'Saved Estimates: change order badge; no own invoice button');
+  ok((await coRow.innerText()).includes('Change Order 1') && await coRow.locator('[data-action=invoice]').count()===1,'Saved Estimates: change order badge and its own invoice button');
   await coRow.locator('[data-action=status]').selectOption('accepted');
   pr=await proj();
   ok(pr.estimateTotal===3300,'accepted change order: project total $3,300');
@@ -109,7 +109,9 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   const names=await p.locator('#invItems [data-f=name]').evaluateAll(xs=>xs.map(x=>x.value));
   ok(names.length===4 && names.includes('Change Order 1 · Drywall Repair') && names.includes('Change Order 1 · Credit: Interior Painting') && names.includes('Change Order 2 · Credit: Interior Painting'),'invoice: original line + all change order lines, credits marked');
   ok((await p.innerText('#invTotals')).includes('$3,100.00'),'invoice total = contract total $3,100');
-  await p.evaluate(()=>closeModal('invoiceModal'));
+  await p.click('#invoiceForm [type=submit]');
+  let jobInv=(await p.evaluate(()=>loadInvoices()))[0];
+  ok(jobInv && jobInv.changeOrderIds.length===2 && !jobInv.changeOrderOf,'job invoice saved; it records the 2 change orders it bills');
 
   // Opening the original shows its change orders; duplicate of a change order = the next one.
   await p.evaluate(id=>openEstimate(id),orig.id);
@@ -132,6 +134,32 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   // A signed change order becomes accepted.
   await p.evaluate(id=>{ const e=getEstimate(id); const s=[{id:'a'.repeat(64),type:'estimate',title:'x',status:'signed',url:'',sentTo:'',createdAt:nowISO(),signedAt:nowISO(),signerName:'Ann'}]; updateEstimate(id,{signatures:s}); settleChangeOrder(getEstimate(id),s); },co3.id);
   ok((await ests()).find(e=>e.id===co3.id).status==='accepted' && (await proj()).estimateTotal===3600,'signed change order: accepted, project total $3,600');
+
+  // A change order approved after the job was invoiced gets its own invoice.
+  await p.evaluate(id=>openEstimate(id),co3.id);
+  ok(await p.isVisible('#btnInvoice') && (await p.textContent('#btnInvoice')).includes('Make Change Order Invoice'),'builder: an approved change order offers its own invoice');
+  await p.click('#btnInvoice');
+  ok(await p.isVisible('#invoiceModal'),'Make Change Order Invoice opens a new invoice');
+  const coNames=await p.locator('#invItems [data-f=name]').evaluateAll(xs=>xs.map(x=>x.value));
+  ok(coNames.length===2 && coNames.includes('Drywall Repair') && coNames.every(n=>!n.startsWith('Change Order')),'change order invoice: only the change order lines');
+  ok((await p.innerText('#invTotals')).includes('$300.00') && (await p.innerText('#invEstimateLink')).includes('change order'),'change order invoice: $300, from the change order');
+  await p.click('#invoiceForm [type=submit]');
+  let invs=await p.evaluate(()=>loadInvoices());
+  const coInv=invs.find(i=>i.estimateId===co3.id);
+  ok(invs.length===2 && coInv && coInv.invoiceNumber!==jobInv.invoiceNumber && coInv.total===300 && coInv.changeOrderOf===orig.estimateNumber && coInv.crmProjectId===pr.id,'saved: a separate invoice for $300 on the same CRM project');
+  ok(await p.evaluate(()=>{ renderInvoicePrint(loadInvoices().find(i=>i.changeOrderOf)); return document.getElementById('printView').innerText; }).then(t=>t.includes('Change Order #') && t.includes(orig.estimateNumber+'-CO3')),'PDF: Change Order # and Estimate #');
+  ok(await p.evaluate(()=>buildInvoiceEmailSummary(loadInvoices().find(i=>i.changeOrderOf))).then(t=>t.includes('invoice for change order '+(orig.estimateNumber)+'-CO3') && t.includes('TOTAL: $300.00')),'email: invoice for the change order, $300');
+  await p.evaluate(()=>closeModal('invoiceModal'));
+  await p.evaluate(id=>makeInvoiceForEstimate(id),co3.id);
+  ok((await p.evaluate(()=>loadInvoices())).length===2 && await p.inputValue('#invNumber')===coInv.invoiceNumber,'Make Invoice again opens the same change order invoice');
+  await p.evaluate(()=>closeModal('invoiceModal'));
+  await p.evaluate(id=>makeInvoiceForEstimate(id),co1.id);
+  ok((await p.evaluate(()=>loadInvoices())).length===2,'a change order already on the job invoice is not billed twice');
+  await p.evaluate(()=>closeModal('invoiceModal'));
+  ok(await p.evaluate(id=>invoiceFromEstimate(getEstimate(id)).items.length,orig.id)===1,'a new job invoice leaves out the change orders already billed');
+  await p.evaluate(id=>openProjectModal(id),pr.id);
+  ok((await p.innerText('#pmEstimate')).includes(coInv.invoiceNumber),'project window: the change order shows its invoice');
+  await p.evaluate(()=>closeModal('projectModal'));
 
   // Normal estimates are unchanged: money format and estimate numbering.
   ok(await p.evaluate(()=>money(-5)+'|'+money(1234.5))==='-$5.00|$1,234.50','money(): -$5.00 and $1,234.50');

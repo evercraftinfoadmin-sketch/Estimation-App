@@ -251,7 +251,7 @@ function coStatusLabel(co){
 // The project's invoices: made for the project, or from its estimate (any option of the offer).
 function finProjectInvoices(p){
   const est=p.estimateId ? getEstimate(p.estimateId) : null;
-  const estIds=new Set(est ? estimateOptions(est).map(e=>e.id) : []);
+  const estIds=new Set(est ? [...estimateOptions(est),...changeOrdersFor(est)].map(e=>e.id) : []);
   return loadInvoices().filter(i=>i.status!=="void" && (i.crmProjectId===p.id || (i.estimateId && estIds.has(i.estimateId))))
     .map(computeInvoice);
 }

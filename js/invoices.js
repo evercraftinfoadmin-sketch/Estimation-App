@@ -46,6 +46,10 @@ function normalizeInvoice(i){
     estimateId:i.estimateId || null,
     estimateNumber:String(i.estimateNumber ?? ""),
     estimateOption:String(i.estimateOption ?? ""),
+    // An invoice for one change order: the number of the estimate it changes (else "").
+    changeOrderOf:String(i.changeOrderOf ?? ""),
+    // The change orders this invoice bills (its own one, or the approved ones on an estimate's invoice).
+    changeOrderIds:(Array.isArray(i.changeOrderIds) ? i.changeOrderIds : []).map(String),
     crmProjectId:i.crmProjectId || null,
     // The client and the property (address) of the job, for the client's invoice list.
     client_id:String(i.client_id ?? ""),
@@ -145,7 +149,7 @@ function newInvoiceRecord(data={}){
 // Change Order 1." — the starting scope of work of an invoice made from an estimate.
 function invoiceScopeFromEstimate(est){
   const cats=estimateCategories(est).filter(c=>c.key!==CREDIT_CATEGORY && est.items.some(it=>it.category===c.key)).map(c=>c.label);
-  const cos=changeOrdersFor(est).filter(changeOrderApproved);
+  const cos=changeOrdersToBill(est);
   return `Work as described in estimate ${est.estimateNumber}${est.optionLabel?` (${est.optionLabel})`:""}`+
     (cats.length ? `: ${cats.join(", ")}.` : ".")+
     (cos.length ? ` Includes approved ${cos.map(changeOrderLabel).join(", ")}.` : "");
@@ -162,9 +166,47 @@ function invoiceFromEstimate(est, projectId){
     client_id:(project && project.client_id) || est.client_id || "", propertyId:(project && project.propertyId) || "",
     clientName:est.clientName, clientEmail:est.clientEmail, clientPhone:est.clientPhone, address:est.address,
     items:[...clone(est.items).map(it=>({...it,id:uid("li"),categoryName:it.categoryName || categoryLabel(it.category)})),...changeOrderInvoiceItems(est)],
+    changeOrderIds:changeOrdersToBill(est).map(c=>c.id),
     markup:0, taxRate:est.taxRate, taxMode:est.taxMode, clientMessage:est.clientMessage || "",
     scope:invoiceScopeFromEstimate(est)
   });
+}
+
+// A separate invoice for one change order, made after the job's own invoice (or on its own):
+// only the change order's lines (work removed under Credit is subtracted) and its tax.
+function invoiceFromChangeOrder(co){
+  const parent=changeOrderParent(co) || {};
+  const project=projectForEstimate(parent.id ? parent : co);
+  const cats=estimateCategories(co).filter(c=>co.items.some(it=>it.category===c.key)).map(c=>c.label);
+  return newInvoiceRecord({
+    estimateId:co.id, estimateNumber:co.estimateNumber, changeOrderOf:parent.estimateNumber || "", changeOrderIds:[co.id],
+    crmProjectId:(project && project.id) || co.crmProjectId || null,
+    client_id:(project && project.client_id) || co.client_id || "", propertyId:(project && project.propertyId) || "",
+    clientName:co.clientName, clientEmail:co.clientEmail, clientPhone:co.clientPhone, address:co.address,
+    items:clone(co.items).map(it=>({...it,id:uid("li"),categoryName:it.categoryName || categoryLabel(it.category)})),
+    markup:0, taxRate:co.taxRate, taxMode:co.taxMode, clientMessage:co.clientMessage || "",
+    scope:`${changeOrderLabel(co)} (${co.estimateNumber})${parent.estimateNumber ? ` to estimate ${parent.estimateNumber}` : ""}`+
+      (cats.length ? `: ${cats.join(", ")}.` : ".")
+  });
+}
+
+// The (not void) invoice that bills a change order: its own invoice, or the estimate's invoice
+// it was included in. Older invoices did not record that: their "Change Order N · …" lines count.
+function changeOrderBilledOn(co, list=loadInvoices()){
+  const live=list.filter(i=>i.status!=="void");
+  const own=live.find(i=>i.estimateId===co.id || i.changeOrderIds.includes(co.id));
+  if(own) return own;
+  const parent=changeOrderParent(co);
+  if(!parent) return null;
+  const ids=new Set(estimateOptions(parent).map(e=>e.id));
+  const prefix=`${changeOrderLabel(co)} · `;
+  return live.find(i=>ids.has(i.estimateId) && !i.changeOrderIds.length && i.items.some(it=>String(it.name).startsWith(prefix))) || null;
+}
+
+// Approved change orders of an estimate that no invoice bills yet (they go on its new invoice).
+function changeOrdersToBill(est){
+  const list=loadInvoices();
+  return changeOrdersFor(est).filter(c=>changeOrderApproved(c) && !changeOrderBilledOn(c,list));
 }
 
 function invoicesForEstimate(estimateId){ return loadInvoices().filter(i=>i.estimateId===estimateId && i.status!=="void"); }
@@ -191,15 +233,11 @@ function estimateIsAgreed(est){
 /* ---------- Entry points (Estimate page, saved estimates, CRM, client, Invoices page) ---------- */
 
 // "Make Invoice" / "View Invoice" for one estimate: opens its invoice, or makes a new one from it
-// (only for a signed / accepted estimate). A change order is billed on its estimate's invoice.
+// (only for a signed / accepted estimate). A change order gets its own invoice.
 function makeInvoiceForEstimate(estimateId){
   const est=getEstimate(estimateId);
   if(!est) return false;
-  if(isChangeOrder(est)){
-    const parent=changeOrderParent(est);
-    if(!parent){ alert("This change order's estimate was deleted, so there is no invoice to add it to."); return false; }
-    return makeInvoiceForEstimate(parent.id);
-  }
+  if(isChangeOrder(est)) return makeInvoiceForChangeOrder(est);
   const existing=invoiceForEstimate(est.id);
   if(existing){ openInvoiceEditor(existing.id); return true; }
   if(est.legacy){ alert("This estimate was made with the old calculator. Open it, re-enter its services and save it first."); return false; }
@@ -217,6 +255,32 @@ function makeInvoiceForEstimate(estimateId){
     return makeInvoiceForEstimate(agreed.id);
   }
   openInvoiceEditor(null, invoiceFromEstimate(est));
+  return true;
+}
+
+// "Make Invoice" on a change order: a separate invoice for it (the client approved the change
+// order, or the user marks it Accepted). One already billing it is opened instead.
+function makeInvoiceForChangeOrder(co){
+  const billed=changeOrderBilledOn(co);
+  if(billed){
+    if(billed.estimateId!==co.id) showToast(`${changeOrderLabel(co)} is already billed on invoice ${billed.invoiceNumber}.`);
+    openInvoiceEditor(billed.id);
+    return true;
+  }
+  if(!changeOrderApproved(co)){
+    if(co.status==="rejected"){
+      alert(`Change order ${co.estimateNumber} is marked Rejected, so no invoice is made from it.\n\nIf the client agreed after all, set its status to Accepted first.`);
+      return false;
+    }
+    if(!confirm(`Change order ${co.estimateNumber} is not approved yet.\n\nIf the client agreed (signed on paper, by email or by phone), press OK to mark it Accepted and make its invoice.\n\nPress Cancel to send it for signature first.`)) return false;
+    setEstimateStatus(co.id,"accepted");
+    const agreed=getEstimate(co.id);
+    if(!agreed || !changeOrderApproved(agreed)) return false;
+    co=agreed;
+  }
+  const total=changeOrderTotal(co);
+  if(total<0 && !confirm(`Change order ${co.estimateNumber} lowers the price by ${money(-total)} (a credit).\n\nMake a credit invoice with a negative total?`)) return false;
+  openInvoiceEditor(null, invoiceFromChangeOrder(co));
   return true;
 }
 
@@ -429,6 +493,9 @@ function invoiceSourceHtml(inv){
   const est=getEstimate(inv.estimateId);
   const s=est ? latestSignature(est.signatures,"estimate") : null;
   const signed=s && s.status==="signed" ? ` · signed ✓ ${escapeHtml(formatDate(String(s.signedAt).slice(0,10)))}` : est ? ` · ${escapeHtml(capitalize(est.status))}` : " · estimate deleted";
+  if(inv.changeOrderOf) return `From change order <b>${escapeHtml(inv.estimateNumber)}</b> to estimate ${escapeHtml(inv.changeOrderOf)}${signed}`+
+    (est ? ` <button type="button" class="btn btn-link" data-inv="open-estimate">Open change order</button>` : "")+
+    `<div class="small">This invoice bills only the change order. Changes here stay on this invoice.</div>`;
   return `From estimate <b>${escapeHtml(inv.estimateNumber)}</b>${inv.estimateOption?` (${escapeHtml(inv.estimateOption)})`:""}${signed}`+
     (est ? ` <button type="button" class="btn btn-link" data-inv="open-estimate">Open estimate</button>` : "")+
     `<div class="small">Changes here stay on this invoice: the estimate (the signed contract) is not changed.</div>`;
@@ -663,7 +730,8 @@ function renderInvoicePrint(inv){
             <tr><td>Invoice #</td><td>${escapeHtml(inv.invoiceNumber)}</td></tr>
             <tr><td>Date</td><td>${escapeHtml(formatDate(inv.date))}</td></tr>
             ${inv.dueDate?`<tr><td>Due date</td><td>${escapeHtml(formatDate(inv.dueDate))}</td></tr>`:""}
-            ${inv.estimateNumber?`<tr><td>Estimate #</td><td>${escapeHtml(inv.estimateNumber)}${inv.estimateOption?` (${escapeHtml(inv.estimateOption)})`:""}</td></tr>`:""}
+            ${inv.changeOrderOf?`<tr><td>Change Order #</td><td>${escapeHtml(inv.estimateNumber)}</td></tr><tr><td>Estimate #</td><td>${escapeHtml(inv.changeOrderOf)}</td></tr>`:""}
+            ${inv.estimateNumber && !inv.changeOrderOf?`<tr><td>Estimate #</td><td>${escapeHtml(inv.estimateNumber)}${inv.estimateOption?` (${escapeHtml(inv.estimateOption)})`:""}</td></tr>`:""}
           </table>
         </div>
       </header>
@@ -711,7 +779,9 @@ function printInvoice(inv){
 // The email sent from the CRM with the PDF attached: only the basics; the lines and terms are in the PDF.
 function buildInvoiceEmailSummary(inv){
   const lines=[`Hello ${inv.clientName || "there"},`,"",
-    `Thank you for choosing ${companyName()}! Here is the invoice for your project${inv.address ? ` at ${inv.address}` : ""}.`,""];
+    inv.changeOrderOf
+      ? `Thank you for choosing ${companyName()}! Here is the invoice for change order ${inv.estimateNumber} (estimate ${inv.changeOrderOf}) for your project${inv.address ? ` at ${inv.address}` : ""}.`
+      : `Thank you for choosing ${companyName()}! Here is the invoice for your project${inv.address ? ` at ${inv.address}` : ""}.`,""];
   if(inv.clientMessage) lines.push(inv.clientMessage,"");
   lines.push(`Invoice #: ${inv.invoiceNumber} (${formatDate(inv.date)})`);
   lines.push(`TOTAL: ${money(inv.total)} (all taxes included)`);

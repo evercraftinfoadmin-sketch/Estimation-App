@@ -220,7 +220,8 @@ function projectEstimateHtml(p, est, canCreate){
   const cos=s ? s.changeOrders : [];
   const coRows=cos.map(c=>`<div class="pm-co-row"><span><b>${escapeHtml(changeOrderLabel(c))}</b> · ${escapeHtml(c.estimateNumber)} · ${money(c.customerTotal)}
       <span class="status-badge status-${c.status}">${capitalize(c.status)}</span></span>
-      <button class="btn btn-light btn-sm" data-pm-action="open-co" data-id="${escapeHtml(c.id)}">Open</button></div>`).join("");
+      <span><button class="btn btn-light btn-sm" data-pm-action="open-co" data-id="${escapeHtml(c.id)}">Open</button>
+      ${changeOrderApproved(c) ? `<button class="btn btn-light btn-sm" data-pm-action="co-invoice" data-id="${escapeHtml(c.id)}">${(i=>i?`🧾 ${escapeHtml(i.invoiceNumber)}`:"🧾 Make Invoice")(changeOrderBilledOn(c))}</button>` : ""}</span></div>`).join("");
   return `<div><b>${escapeHtml(est.estimateNumber)}</b> · ${money(est.customerTotal)} · <span class="status-badge status-${est.status}">${capitalize(est.status)}</span></div>
     ${coRows ? `<div class="pm-cos">${coRows}</div>` : ""}
     ${cos.length ? `<div class="pm-contract">Contract total <b>${money(s.contract)}</b> <span class="small">(original ${money(s.original)} + approved change orders ${money(s.approved)})</span></div>` : ""}
@@ -237,8 +238,9 @@ function changeOrdersCardLine(est){
 }
 
 // Invoice lines for the approved change orders of an estimate ("Change Order 1 · Credit: …").
+// Change orders already billed (on their own invoice) are left out.
 function changeOrderInvoiceItems(est){
-  return changeOrdersFor(est).filter(changeOrderApproved).flatMap(c=>c.items.map(it=>({
+  return changeOrdersToBill(est).flatMap(c=>c.items.map(it=>({
     ...it, id:uid("li"),
     name:`${changeOrderLabel(c)} · ${it.category===CREDIT_CATEGORY?"Credit: ":""}${it.name}`,
     categoryName:it.categoryName || categoryLabel(it.category)
