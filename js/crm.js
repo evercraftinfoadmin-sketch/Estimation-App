@@ -112,9 +112,31 @@ function normalizeProject(p){
     // The Financial Dashboard's records (js/finance.js). Only present when the project has some,
     // so projects without financial data keep exactly the shape they had (no needless cloud upload).
     ...financeField(p.finance),
+    ...completedAtField(p),
     createdAt:isoTime(p.createdAt) || nowISO(),
     updatedAt:isoTime(p.updatedAt) || isoTime(p.createdAt) || nowISO()
   };
+}
+
+// When the job reached Project Completed (or Follow-up): for the monthly numbers (js/financials.js).
+// Only on finished projects that have it, so other projects keep exactly their shape.
+const CRM_DONE_STAGES = ["completed","followup"];
+function completedAtField(p){
+  const at=CRM_DONE_STAGES.includes(p.stage) ? isoTime(p.completedAt) : "";
+  return at ? {completedAt:at} : {};
+}
+
+// Before saving: a project that has just moved into Project Completed / Follow-up gets today's
+// completion time; one moved back before Project Completed loses it. A finished project that was
+// already finished, or is new (e.g. imported), is left alone: "now" would be the wrong month.
+function stampCompletion(before, list){
+  const prev=new Map((Array.isArray(before) ? before : []).filter(p=>p && p.id).map(p=>[String(p.id),p.stage]));
+  for(const p of list){
+    if(!p || !p.id) continue;
+    const done=CRM_DONE_STAGES.includes(p.stage);
+    if(!done){ if(p.completedAt) delete p.completedAt; continue; }
+    if(!p.completedAt && prev.has(String(p.id)) && !CRM_DONE_STAGES.includes(prev.get(String(p.id)))) p.completedAt=nowISO();
+  }
 }
 
 // A stored time as an ISO string ("" when missing or unreadable). Old or imported data can hold
@@ -159,6 +181,7 @@ function loadProjects(){
 
 function saveProjects(list){
   const before=readStore(STORAGE_KEYS.crm,[]);
+  stampCompletion(before,list);
   const ok=writeStore(STORAGE_KEYS.crm,list);
   if(ok){
     recordListChanges("projects",before,list); // the lead's activity history (js/activity.js)
