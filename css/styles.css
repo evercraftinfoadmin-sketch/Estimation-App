@@ -667,3 +667,58 @@ a.btn{text-decoration:none}
 .pm-more-est{margin-top:6px}
 @media (max-width:640px){.prj-est-co{margin-left:8px}.prj-top .btn{width:100%}}
 @media (max-width:640px){.pm-tabs{gap:0}.pm-tab{padding:8px 6px;font-size:13px}}
+
+/* ---------- Phones: readable layout ----------
+   One-row scrolling menu, one CRM stage at a time (stage tabs), larger text on the cards,
+   and 16px form fields so iPhone does not zoom in when a field is tapped. */
+.kanban-tabs{display:none}
+@media (max-width:760px){
+  body{font-size:15px}
+  .topbar-inner{gap:6px;padding:8px 12px 6px}
+  .brand-name{font-size:15px}
+  .brand-sub{display:none}
+  .nav{flex-wrap:nowrap;margin:0 -12px;padding:0 12px 2px;scroll-padding:0 12px}
+  .nav button{padding:8px 12px;font-size:14px}
+  .container{padding:14px 12px 50px}
+  h1{font-size:22px}
+  #page-crm .page-sub{display:none}
+  #page-crm .page-head{flex-direction:row;align-items:center;justify-content:space-between;margin-bottom:12px}
+  #page-crm .page-head .btn-row{flex-wrap:nowrap;gap:6px}
+  #page-crm .toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+  #page-crm .toolbar input{grid-column:1/-1}
+  input,select,textarea{font-size:16px}
+
+  .kanban-tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;position:sticky;top:0;z-index:20;
+    background:var(--bg);margin:0 -12px 10px;padding:6px 12px}
+  .kanban-tabs::-webkit-scrollbar{display:none}
+  .kanban-tab{flex:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--text);
+    border-radius:999px;padding:8px 12px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap}
+  .kanban-tab-count{background:#eef1f6;border-radius:999px;padding:0 7px;font-size:12px;color:var(--muted)}
+  .kanban-tab[data-stage=lead]{--stage:#eab308;--stage-ink:#713f12}
+  .kanban-tab[data-stage=prospect]{--stage:#f97316;--stage-ink:#fff}
+  .kanban-tab[data-stage=job]{--stage:#2563eb;--stage-ink:#fff}
+  .kanban-tab[data-stage=started]{--stage:#86efac;--stage-ink:#14532d}
+  .kanban-tab[data-stage=completed]{--stage:#4f57ff;--stage-ink:#fff}
+  .kanban-tab[data-stage=followup]{--stage:#dc2626;--stage-ink:#fff}
+  .kanban-tab::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--stage);flex:none}
+  .kanban-tab[aria-selected=true]::before{background:var(--stage-ink);opacity:.6}
+  .kanban-tab[aria-selected=true]{background:var(--stage);border-color:var(--stage);color:var(--stage-ink)}
+  .kanban-tab[aria-selected=true] .kanban-tab-count{background:rgba(255,255,255,.85);color:#111827}
+
+  .kanban{display:block;overflow:visible;padding-bottom:0}
+  .kanban-col{display:none;min-height:0;padding:8px}
+  .kanban-col.mobile-active{display:block}
+  .kanban-col[data-stage] .kanban-head{display:none}
+  .kanban-empty{font-size:14px;padding:28px 0}
+
+  .kcard{padding:14px}
+  .kcard-title{font-size:17px}
+  .kcard-line,.kcard-notes,.kcard-estimate,.progress-text{font-size:14px}
+  .kcard-estimate{padding:8px 10px}
+  .kcard-select{font-size:16px;padding:8px 10px}
+  .kcard .check{font-size:14px;margin:6px 0}
+  .checklist-title{font-size:12px}
+  .kcard-actions{gap:8px;margin-top:12px}
+  .kcard-actions .btn{flex:1 1 40%;font-size:14px;padding:10px 8px;white-space:normal;line-height:1.2}
+  .kcard-actions .btn-primary{flex-basis:100%;order:9}
+}

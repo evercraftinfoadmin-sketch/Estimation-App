@@ -598,6 +598,22 @@ async function fillCrmPhotoCounts(){
 // Projects per customer (client_id), for "👤 N projects of this customer" on the cards.
 let CRM_CLIENT_COUNTS = {};
 
+// The stage shown on phones (one column at a time). Kept while the board re-renders.
+let CRM_MOBILE_STAGE = "lead";
+
+function selectCrmMobileStage(stage){
+  if(!CRM_STAGE_KEYS.includes(stage)) return;
+  CRM_MOBILE_STAGE=stage;
+  document.querySelectorAll("#crmStageTabs .kanban-tab").forEach(t=>t.setAttribute("aria-selected",String(t.dataset.stage===stage)));
+  document.querySelectorAll("#crmBoard .kanban-col").forEach(c=>c.classList.toggle("mobile-active",c.dataset.stage===stage));
+  const tab=document.querySelector(`#crmStageTabs .kanban-tab[data-stage="${stage}"]`);
+  const bar=$("crmStageTabs");
+  if(tab && bar.scrollWidth>bar.clientWidth){
+    const box=bar.getBoundingClientRect(), t=tab.getBoundingClientRect();
+    bar.scrollLeft+=(t.left-box.left)-(box.width-t.width)/2;
+  }
+}
+
 function renderCrmBoard(){
   refreshSignatures();
   const query=$("crmSearch").value.trim().toLowerCase();
@@ -615,10 +631,17 @@ function renderCrmBoard(){
     .filter(p=>!query || [p.clientName,p.clientEmail,p.clientPhone,p.address,p.estimateNumber,p.projectName].some(v=>v.toLowerCase().includes(query)))
     .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
+  // Phones show one stage at a time, picked with the stage tabs (see .kanban-tabs in styles.css).
+  if(!CRM_STAGE_KEYS.includes(CRM_MOBILE_STAGE)) CRM_MOBILE_STAGE=CRM_STAGES[0].key;
+  $("crmStageTabs").innerHTML=CRM_STAGES.map(st=>{
+    const n=projects.filter(p=>p.stage===st.key).length;
+    const on=st.key===CRM_MOBILE_STAGE;
+    return `<button type="button" role="tab" class="kanban-tab" data-stage="${st.key}" aria-selected="${on}">${escapeHtml(st.label)} <span class="kanban-tab-count">${n}</span></button>`;
+  }).join("");
   $("crmBoard").innerHTML=CRM_STAGES.map(st=>{
     const cards=projects.filter(p=>p.stage===st.key);
     return `
-      <div class="kanban-col" data-stage="${st.key}">
+      <div class="kanban-col${st.key===CRM_MOBILE_STAGE?" mobile-active":""}" data-stage="${st.key}">
         <div class="kanban-head"><span>${st.label}</span><span class="kanban-count">${cards.length}</span></div>
         <div class="kanban-cards">${cards.map(renderCard).join("") || `<div class="kanban-empty">No projects</div>`}</div>
       </div>`;
