@@ -24,6 +24,33 @@ The **💰 Financials** item in the top menu shows every project at once:
 - search, stage filter (default: jobs, plus any project with costs recorded), "show only" (losing money,
   over budget, client still owes, unpaid payroll), sorting, and **⬇ Export CSV**.
 
+### By month
+
+The first list on the page switches between **By project** and **By month** (the choice is remembered
+on this device). By month shows one row per month, newest first, for the last 12 months, this year,
+last year or all months, with a total row, summary cards and its own **⬇ Export CSV**:
+
+| Column | What counts in the month (Pacific time) |
+|---|---|
+| New leads | CRM projects created that month |
+| Estimates | estimates dated that month; an offer with options counts once, at its highest option; change orders are not counted |
+| Signed | estimates the client signed that month through the app (signature date) |
+| Invoiced | invoices dated that month (void invoices never count) |
+| Collected | client payments received that month: invoice payments, deposits on the project, money received for additional work |
+| Costs incurred | materials, labor, basic and unexpected expenses and rework, by their own date, for every project |
+| Completed jobs, Revenue, Profit, Margin | projects completed that month, with their whole revenue, costs and profit (the same figures as their Financial Dashboard tab) |
+
+Where a date is missing:
+- a project saves **when it was completed** the moment it moves to Project Completed (kept when it moves
+  on to Follow-up, removed if it is moved back). Projects finished before this was added take the month
+  from their history ("Status changed to Project Completed"), else their scheduled end / start date, else
+  their last change;
+- a cost or payment without a date counts in the month it was entered (a payment on an invoice: the
+  invoice's month);
+- estimates marked Accepted by hand have no signing date, so they are not in Signed.
+
+A note under the table says how many figures were placed this way.
+
 Click a row (or **Open**) to open that project's Financial Dashboard tab. The page uses the same
 calculation as the tab, so the numbers always match.
 

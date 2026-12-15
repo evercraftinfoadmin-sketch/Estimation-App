@@ -72,7 +72,15 @@ function financialsTotals(list){
   return t;
 }
 
+function financialsByMonth(){ return $("finPageView").value==="months"; }
+
 function renderFinancialsPage(){
+  // "By month" hides the project filters (they are about single projects) and shows the range.
+  const monthly=financialsByMonth();
+  ["finPageSearch","finPageStage","finPageShow","finPageSort"].forEach(id=>{ $(id).hidden=monthly; });
+  $("finPageRange").hidden=!monthly;
+  if(monthly){ try{ localStorage.setItem("evercraftFinView","months"); }catch(e){} return renderFinancialsMonthly(); }
+  try{ localStorage.removeItem("evercraftFinView"); }catch(e){}
   FIN_PAGE_ROWS=financialsRows();
   const list=financialsFiltered(FIN_PAGE_ROWS);
   const done=list.filter(r=>r.done), open=list.filter(r=>!r.done);
@@ -154,8 +162,9 @@ function exportFinancialsCsv(){
 }
 
 function wireFinancialsPage(){
-  ["finPageSearch","finPageStage","finPageShow","finPageSort"].forEach(id=>$(id).addEventListener(id==="finPageSearch" ? "input" : "change",renderFinancialsPage));
-  $("btnFinExport").addEventListener("click",exportFinancialsCsv);
+  try{ if(localStorage.getItem("evercraftFinView")==="months") $("finPageView").value="months"; }catch(e){}
+  ["finPageSearch","finPageStage","finPageShow","finPageSort","finPageView","finPageRange"].forEach(id=>$(id).addEventListener(id==="finPageSearch" ? "input" : "change",renderFinancialsPage));
+  $("btnFinExport").addEventListener("click",()=>financialsByMonth() ? exportFinancialsMonthlyCsv() : exportFinancialsCsv());
   $("finPageBody").addEventListener("click",e=>{
     const row=e.target.closest("[data-fin-open],[data-fin-project]");
     if(!row) return;
@@ -165,4 +174,220 @@ function wireFinancialsPage(){
   new MutationObserver(()=>{
     if(!$("projectModal").classList.contains("open") && !$("page-financials").hidden) renderFinancialsPage();
   }).observe($("projectModal"),{attributes:true,attributeFilter:["class"]});
+}
+
+/* ---------- By month ----------
+   One row per month (Pacific time), company-wide:
+     New leads        CRM projects created that month
+     Estimates        estimates dated that month (an offer with options counts once, at its highest option)
+     Signed           estimates the client signed that month (by the signature date)
+     Invoiced         invoices dated that month (void invoices never count)
+     Collected        client payments received that month (invoice payments, deposits, additional work)
+     Costs incurred   materials, labor, basic / unexpected expenses and rework dated that month
+     Completed jobs   projects finished that month, with their revenue, costs and profit
+                      (profit counts completed projects only, as on the project view)
+   A record without its own date counts in the month it was entered; a finished project without a saved
+   completion date takes it from its history, its scheduled dates or its last update. The note under
+   the table says how many figures were placed that way, so nobody mistakes an estimate for a fact. */
+
+const FIN_MONTH_RE = /^\d{4}-\d{2}$/;
+
+// "YYYY-MM" of a date ("2026-03-14") or a moment (ISO time, Pacific time), or "".
+function finMonthOf(v){
+  const t=String(v ?? "");
+  if(/^\d{4}-\d{2}-\d{2}$/.test(t)) return t.slice(0,7);
+  if(!t) return "";
+  const d=new Date(t);
+  return isNaN(d) ? "" : localISODate(d).slice(0,7);
+}
+function finMonthLabel(key){
+  const [y,m]=key.split("-").map(Number);
+  return new Date(Date.UTC(y,m-1,15)).toLocaleDateString("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
+}
+function finMonthAdd(key, n){
+  const [y,m]=key.split("-").map(Number);
+  const t=new Date(Date.UTC(y,m-1+n,1));
+  return t.toISOString().slice(0,7);
+}
+
+// When a finished project was completed: {month, source}. Sources, best first: "saved" (completedAt),
+// "history" (the stage change in its activity history), "scheduled" (scheduled end or start date),
+// "updated" (its last change).
+function projectCompletionMonth(p, history){
+  let m=finMonthOf(p.completedAt);
+  if(m) return {month:m, source:"saved"};
+  const titles=new Set(CRM_DONE_STAGES.flatMap(k=>[`Status changed to ${stageLabel(k)}`,`Lead created (${stageLabel(k)})`]));
+  const at=(history.get(p.id) || []).filter(a=>titles.has(a.title)).map(a=>a.at).filter(Boolean).sort()[0];
+  m=finMonthOf(at);
+  if(m) return {month:m, source:"history"};
+  m=finMonthOf(p.scheduledEndDate) || finMonthOf(p.scheduledDate);
+  if(m) return {month:m, source:"scheduled"};
+  return {month:finMonthOf(p.updatedAt) || finMonthOf(p.createdAt), source:"updated"};
+}
+
+function financialsMonthly(){
+  return withFinanceSnapshot(()=>{
+    const projects=loadProjects(), estimates=loadEstimates();
+    const invoices=loadInvoices().filter(i=>i.status!=="void").map(computeInvoice);
+    const history=new Map();
+    for(const a of loadActivity()){ if(!history.has(a.projectId)) history.set(a.projectId,[]); history.get(a.projectId).push(a); }
+    const months={};
+    const row=k=>months[k] || (months[k]={month:k, leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0,
+      collected:0, costs:0, completed:0, revenue:0, completedCosts:0, profit:0});
+    const notes={completion:{saved:0, history:0, scheduled:0, updated:0}, undatedCosts:0, undatedPayments:0, acceptedUnsigned:0};
+    const add=(month, field, v)=>{ if(month) row(month)[field]+=v; };
+
+    projects.forEach(p=>add(finMonthOf(p.createdAt),"leads",1));
+
+    // Estimates (not change orders): an offer with options once, dated by its first option.
+    const offers=new Map();
+    for(const e of estimates){
+      if(isChangeOrder(e)) continue;
+      const key=e.optionGroup || e.id;
+      const o=offers.get(key) || {month:"", amount:0};
+      o.month=o.month || finMonthOf(e.date) || finMonthOf(e.createdAt);
+      o.amount=Math.max(o.amount,amount(e.customerTotal));
+      offers.set(key,o);
+      const sig=(e.signatures || []).filter(s=>s.type==="estimate" && s.status==="signed" && s.signedAt).map(s=>s.signedAt).sort()[0];
+      if(sig){ add(finMonthOf(sig),"signed",1); add(finMonthOf(sig),"signedAmount",amount(e.customerTotal)); }
+      else if(e.status==="accepted") notes.acceptedUnsigned++;
+    }
+    offers.forEach(o=>{ add(o.month,"estimates",1); add(o.month,"estimatesAmount",o.amount); });
+
+    // Invoices and the payments on them.
+    for(const i of invoices){
+      const im=finMonthOf(i.date) || finMonthOf(i.createdAt);
+      add(im,"invoiced",i.total);
+      for(const pay of i.payments){
+        const pm=finMonthOf(pay.date);
+        if(!pm) notes.undatedPayments++;
+        add(pm || im,"collected",amount(pay.amount));
+      }
+    }
+
+    const coIds=new Set(estimates.filter(isChangeOrder).map(e=>e.id));
+    for(const p of projects){
+      const f=p.finance || {};
+      const entered=r=>finMonthOf(r.createdAt) || finMonthOf(p.createdAt);
+      const dated=r=>{ const m=finMonthOf(r.date); if(!m) notes.undatedCosts++; return m || entered(r); };
+      // Money from the client kept on the project (deposits, additional work received).
+      for(const r of f.clientPayments || []){
+        const m=finMonthOf(r.date);
+        if(!m) notes.undatedPayments++;
+        add(m || entered(r),"collected",amount(r.amount));
+      }
+      for(const a of (f.additional || []).filter(a=>!(a.changeOrderId && coIds.has(a.changeOrderId)) && additionalApproved(a))){
+        const got=additionalReceived(a);
+        if(got) add(finMonthOf(a.date) || finMonthOf(a.approvalDate) || entered(a),"collected",got);
+      }
+      // Costs, in the month they were incurred.
+      for(const m of p.materials || []) add(dated(m),"costs",materialLineTotal(m));
+      for(const r of f.labor || []) add(dated(r),"costs",laborTotal(r));
+      for(const r of f.basic || []) add(dated(r),"costs",amount(r.amount));
+      for(const r of f.unexpected || []) add(dated(r),"costs",amount(r.amount));
+      for(const r of f.rework || []) add(dated(r),"costs",reworkTotal(r));
+      // Finished jobs: their whole revenue, costs and profit in the month they were completed.
+      if(finProjectDone(p)){
+        let s;
+        try{ s=financeSummary(p); }catch(e){ console.warn("Financials: could not compute",p.id,e); continue; }
+        const c=projectCompletionMonth(p,history);
+        notes.completion[c.source]++;
+        add(c.month,"completed",1); add(c.month,"revenue",s.totalRevenue);
+        add(c.month,"completedCosts",s.totalCosts); add(c.month,"profit",s.netProfit);
+      }
+    }
+    const list=Object.values(months).filter(r=>FIN_MONTH_RE.test(r.month));
+    for(const r of list) for(const k of Object.keys(r)) if(typeof r[k]==="number") r[k]=round2(r[k]);
+    return {months, notes};
+  });
+}
+
+// The months shown for the chosen range, newest first; months without activity show zeros.
+function financialsMonthRows(data, range){
+  const now=localISODate().slice(0,7);
+  const keys=Object.keys(data.months).filter(k=>FIN_MONTH_RE.test(k));
+  let from, to=now;
+  if(range==="year") from=now.slice(0,4)+"-01";
+  else if(range==="lastyear"){ const y=Number(now.slice(0,4))-1; from=`${y}-01`; to=`${y}-12`; }
+  else if(range==="all") from=keys.length ? keys.sort()[0] : now;
+  else from=finMonthAdd(now,-11);
+  if(range==="all" && keys.length) to=[...keys,now].sort().pop();
+  const out=[];
+  for(let k=to; k>=from; k=finMonthAdd(k,-1)){
+    const r=data.months[k] || {month:k, leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0, collected:0, costs:0, completed:0, revenue:0, completedCosts:0, profit:0};
+    out.push({...r, margin:r.revenue ? round2(r.profit/r.revenue*100) : null});
+    if(out.length>600) break;
+  }
+  return out;
+}
+
+function financialsMonthTotals(rows){
+  const t={leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0, collected:0, costs:0, completed:0, revenue:0, completedCosts:0, profit:0};
+  for(const r of rows) for(const k of Object.keys(t)) t[k]+=r[k];
+  for(const k of Object.keys(t)) t[k]=round2(t[k]);
+  t.margin=t.revenue ? round2(t.profit/t.revenue*100) : null;
+  return t;
+}
+
+function renderFinancialsMonthly(){
+  const data=financialsMonthly();
+  const rows=financialsMonthRows(data,$("finPageRange").value);
+  const t=financialsMonthTotals(rows);
+  const cnt=(n,v)=>n ? `${n} · <span class="small">${money(v)}</span>` : `<span class="muted">0</span>`;
+  const amt=v=>v ? money(v) : `<span class="muted">${money(0)}</span>`;
+  const sign=v=>v<0 ? "fin-bad" : v>0 ? "fin-good" : "";
+  const cells=r=>`
+      <td data-label="New leads" class="num">${r.leads || `<span class="muted">0</span>`}</td>
+      <td data-label="Estimates" class="num">${cnt(r.estimates,r.estimatesAmount)}</td>
+      <td data-label="Signed" class="num">${cnt(r.signed,r.signedAmount)}</td>
+      <td data-label="Invoiced" class="num">${amt(r.invoiced)}</td>
+      <td data-label="Collected" class="num">${amt(r.collected)}</td>
+      <td data-label="Costs incurred" class="num">${amt(r.costs)}</td>
+      <td data-label="Completed jobs" class="num">${r.completed || `<span class="muted">0</span>`}</td>
+      <td data-label="Revenue (completed)" class="num">${amt(r.revenue)}</td>
+      <td data-label="Profit (completed)" class="num ${sign(r.profit)}"><b>${money(r.profit)}</b></td>
+      <td data-label="Margin" class="num">${finPct(r.margin)}</td>`;
+  const body=rows.map(r=>`<tr data-fin-month="${r.month}"><td data-label="Month"><b>${escapeHtml(finMonthLabel(r.month))}</b></td>${cells(r)}</tr>`).join("");
+  const n=data.notes, c=n.completion;
+  const guessed=c.history+c.scheduled+c.updated;
+  const notes=[
+    guessed ? `${guessed} completed job${guessed===1?" has":"s have"} no saved completion date (saved from now on when a job moves to Project Completed), so the month was taken from ${[
+      c.history ? `the project history (${c.history})` : "", c.scheduled ? `the scheduled dates (${c.scheduled})` : "", c.updated ? `the last update (${c.updated})` : ""].filter(Boolean).join(", ")}.` : "",
+    n.undatedCosts ? `${n.undatedCosts} cost record${n.undatedCosts===1?" has":"s have"} no date and ${n.undatedCosts===1?"is":"are"} counted in the month ${n.undatedCosts===1?"it was":"they were"} entered.` : "",
+    n.undatedPayments ? `${n.undatedPayments} client payment${n.undatedPayments===1?" has":"s have"} no date and ${n.undatedPayments===1?"is":"are"} counted in the invoice's (or entry) month.` : "",
+    n.acceptedUnsigned ? `${n.acceptedUnsigned} accepted estimate${n.acceptedUnsigned===1?" was":"s were"} not signed through the app, so ${n.acceptedUnsigned===1?"it has":"they have"} no signing date and ${n.acceptedUnsigned===1?"is":"are"} not in "Signed".` : ""
+  ].filter(Boolean);
+  const best=rows.filter(r=>r.completed).sort((a,b)=>b.profit-a.profit)[0];
+  const kpis=[
+    finKpi("Collected",money(t.collected),`Invoiced ${money(t.invoiced)}`,"fin-kpi-main"),
+    finKpi("Costs incurred",money(t.costs),"Every project, by cost date","fin-kpi-main"),
+    finKpi("Profit (completed)",money(t.profit),`${t.completed} completed job${t.completed===1?"":"s"} · margin ${finPct(t.margin)}${best ? ` · best month ${finMonthLabel(best.month)}` : ""}`,`fin-kpi-main fin-kpi-${t.profit<0 ? "neg" : "pos"}`),
+    finKpi("Signed",`${t.signed}`,money(t.signedAmount)),
+    finKpi("Estimates",`${t.estimates}`,money(t.estimatesAmount)),
+    finKpi("New leads",`${t.leads}`,rows.length ? `${round2(t.leads/rows.length).toLocaleString("en-US")} a month on average` : "")
+  ].join("");
+  $("finPageBody").innerHTML=`
+    <div class="fin fin-page fin-monthly">
+      <div class="fin-kpis">${kpis}</div>
+      <div class="table-wrap"><table class="table responsive-table fin-table fin-month-table">
+        <thead><tr><th>Month</th><th class="num">New leads</th><th class="num">Estimates</th><th class="num">Signed</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Costs incurred</th><th class="num">Completed jobs</th><th class="num">Revenue (completed)</th><th class="num">Profit (completed)</th><th class="num">Margin</th></tr></thead>
+        <tbody>${body}</tbody>
+        <tfoot><tr class="fin-page-total"><td data-label="Month"><b>Total (${rows.length} month${rows.length===1?"":"s"})</b></td>${cells(t)}</tr></tfoot>
+      </table></div>
+      ${notes.length ? `<div class="fin-month-notes small"><b>How some months were placed:</b><ul>${notes.map(x=>`<li>${escapeHtml(x)}</li>`).join("")}</ul></div>` : ""}
+      <p class="small">Months are in Pacific time. Collected, invoiced and costs follow the date of each payment, invoice and cost; a completed job's revenue, costs and profit all count in the month it was completed (Project Completed or Follow-up). Estimates count once per offer, at its highest option. Void invoices never count.</p>
+    </div>`;
+}
+
+function exportFinancialsMonthlyCsv(){
+  const rows=financialsMonthRows(financialsMonthly(),$("finPageRange").value);
+  const head=["Month","New leads","Estimates","Estimates $","Signed","Signed $","Invoiced","Collected","Costs incurred","Completed jobs","Revenue (completed)","Costs (completed)","Profit (completed)","Margin %"];
+  const lines=[head.join(",")].concat(rows.map(r=>[r.month,r.leads,r.estimates,r.estimatesAmount,r.signed,r.signedAmount,r.invoiced,r.collected,r.costs,
+    r.completed,r.revenue,r.completedCosts,r.profit,r.margin===null ? "" : r.margin].join(",")));
+  const blob=new Blob(["﻿"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=`financials-monthly-${localISODate()}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
