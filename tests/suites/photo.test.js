@@ -10,7 +10,8 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   const mk=async(w,h,color)=>Buffer.from(await p.evaluate(([w,h,c])=>{const cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d');x.fillStyle=c;x.fillRect(0,0,w,h);x.fillStyle='#fff';x.font='120px sans-serif';x.fillText('TEST',100,300);return cv.toDataURL('image/png').split(',')[1];},[w,h,color]),'base64');
   const big=await mk(3000,2000,'#2563eb'), small=await mk(400,300,'#059669');
   const count=()=>p.evaluate(async()=>Object.values(await photoCountsByOwner()).reduce((a,b)=>a+b,0));
-  const waitPhotos=async(sel,n)=>p.waitForFunction(([s,n])=>document.querySelectorAll(s+' .photo').length===n,[sel,n],{timeout:5000}).then(()=>true,()=>false);
+  // The gallery is reused between projects: wait until its redraw is finished (no data-loading).
+  const waitPhotos=async(sel,n)=>p.waitForFunction(([s,n])=>{ const g=document.querySelector(s); return g && !g.dataset.loading && g.querySelectorAll('.photo').length===n; },[sel,n],{timeout:5000}).then(()=>true,()=>false);
 
   // estimates have no photos
   ok(await p.locator('#page-builder .photo-gallery').count()===0,'Estimate Builder has no photo section');

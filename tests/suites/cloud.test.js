@@ -8,7 +8,7 @@ const CLOUD_CONFIG={base44AppId:'ci-cloud-test-app-00000000',base44AppBaseUrl:'h
 let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL ')+m);};
 
 // ---------- fake server ----------
-const DB={}; let seq=0; const calls=[];
+const DB={}; let seq=0; const calls=[]; const FILES={};
 const FAIL={during:null, net:false, netOnOp:null, rejectName:'TEST REJECT', rate:false};
 const USERS={
   'admin@test':{id:'u-admin',email:'admin@test',role:'admin',crm_role:'owner'},
@@ -40,6 +40,12 @@ function serve(email, entity, op, args){
     if(op==='update'){ const t=Object.values(USERS).find(x=>x.id===args[0]); if(!t) throw err(404); Object.assign(t,args[1]); return {...t}; }
   }
   if(!u) throw err(401);
+  // Base44 private file storage (Core.UploadPrivateFile / CreateFileSignedUrl): CRM members only.
+  if(entity==='Core'){
+    if(!isMember(u)) throw err(403);
+    if(op==='UploadPrivateFile'){ const uri='private/f'+(++seq)+'/'+args[0].name; FILES[uri]={type:args[0].type,base64:args[0].base64}; return {file_uri:uri}; }
+    if(op==='CreateFileSignedUrl'){ const f=FILES[args[0].file_uri]; if(!f) throw err(404); return {signed_url:'data:'+f.type+';base64,'+f.base64}; }
+  }
   const t=table(entity);
   const clone=x=>JSON.parse(JSON.stringify(x));
   switch(op){
@@ -48,6 +54,7 @@ function serve(email, entity, op, args){
       const [q,sort,limit=50,skip=0]=args;
       const rows=t.filter(r=>match(r,q));
       if(sort==='-created_date') rows.sort((a,b)=>String(b.created_date).localeCompare(String(a.created_date))); // newest first, as Base44
+      if(sort==='-updated_date') rows.sort((a,b)=>String(b.updated_date||b.created_date).localeCompare(String(a.updated_date||a.created_date)));
       return clone(rows.slice(skip,skip+limit));
     }
     case 'get': { if(!isMember(u)) throw err(404); const r=t.find(x=>x.id===args[0]); if(!r) throw err(404); return clone(r); }
@@ -61,7 +68,7 @@ function serve(email, entity, op, args){
       if(!isMember(u) || (ADMIN_WRITE.has(entity) && !isAdmin(u))) throw err(403);
       if('deletedAt' in args[1] && !isAdmin(u)) throw err(403); // field-level rule
       const r=t.find(x=>x.id===args[0]); if(!r) throw err(404);
-      Object.assign(r,clone(args[1]),{updated_date:new Date().toISOString()}); return clone(r);
+      Object.assign(r,clone(args[1]),{updated_date:new Date(Date.now()+(++seq)).toISOString()}); return clone(r);
     }
     case 'delete': { if(!isAdmin(u)) throw err(403); const i=t.findIndex(x=>x.id===args[0]); t.splice(i,1); return {}; }
   }
@@ -93,7 +100,12 @@ window.__EVERCRAFT_BASE44_SDK={createClient(cfg){
     create:d=>call(name,'create',[d]), update:(id,d)=>call(name,'update',[id,d]), delete:id=>call(name,'delete',[id]),
     subscribe:cb=>{ (window.__subs=window.__subs||[]).push(cb); return ()=>{}; }
   })});
-  return {entities, auth:{me:()=>call('auth','me',[]), updateMe:d=>call('auth','updateMe',[d]), setToken:()=>{}, redirectToLogin:u=>{window.__loginRedirect=u;}, logout:u=>{window.__logout=u;}}};
+  const toB64=f=>new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(String(fr.result).split(',')[1]); fr.readAsDataURL(f); });
+  const integrations={Core:{
+    UploadPrivateFile:async({file})=>call('Core','UploadPrivateFile',[{name:file.name,type:file.type,base64:await toB64(file)}]),
+    CreateFileSignedUrl:a=>call('Core','CreateFileSignedUrl',[a])
+  }};
+  return {entities, integrations, auth:{me:()=>call('auth','me',[]), updateMe:d=>call('auth','updateMe',[d]), setToken:()=>{}, redirectToLogin:u=>{window.__loginRedirect=u;}, logout:u=>{window.__logout=u;}}};
 }};`;
 
 async function employee(browser, email, opts={}){
@@ -559,6 +571,80 @@ const remote=(e,lid)=>table(e).find(r=>r.legacy_id===lid);
     const f=calls.filter(c=>c.email==='a@test' && c.entity==='Activity').slice(f0);
     ok(f.length===1 && f[0].op==='filter','15: a check with nothing new costs one request ('+f.map(c=>c.op).join(',')+')');
     ok(table('Activity').every(r=>!('deletedAt' in r) || !r.deletedAt) && calls.filter(c=>c.entity==='Activity' && c.op==='update').length===0,'15: history events are never changed');
+  }
+
+  // 16. shared photos (js/photocloud.js): private files + Photo records
+  {
+    const pid='crm-test-1';
+    const addPhotos=(p,n,name)=>p.evaluate(async([pid,n,name])=>{
+      const files=[];
+      for(let i=0;i<n;i++){
+        const c=document.createElement('canvas'); c.width=40; c.height=30;
+        const x=c.getContext('2d'); x.fillStyle=['#c00','#0a0','#00c','#cc0','#0cc'][i%5]; x.fillRect(0,0,40,30);
+        files.push(new File([await new Promise(r=>c.toBlob(r,'image/png'))],`${name}-${i}.png`,{type:'image/png'}));
+      }
+      return addPhotoFiles('project',pid,files);
+    },[pid,n,name]);
+    const localPhotos=p=>p.evaluate(pid=>listPhotos('project',pid).then(l=>l.map(x=>({id:x.id,rid:x.rid||'',caption:x.caption,hasBlob:!!x.blob,uri:x.file_uri||''}))),pid);
+    const gallery=p=>p.evaluate(async pid=>{
+      let g=document.getElementById('testGallery');
+      if(!g){ g=document.createElement('div'); g.id='testGallery'; g.className='photo-gallery'; document.body.appendChild(g); }
+      await setPhotoGalleryOwner(g,'project',pid);
+      return [...g.querySelectorAll('.photo img')].map(i=>i.src.slice(0,5));
+    },pid);
+
+    const r1=await addPhotos(A,1,'kitchen');
+    await sync(A);
+    const rp=table('Photo').filter(r=>r.owner==='project:'+pid);
+    const la=await localPhotos(A);
+    ok(r1.added===1 && rp.length===1 && rp[0].file_uri && FILES[rp[0].file_uri] && rp[0].name==='kitchen-0.png' && la[0].rid===rp[0].id,
+      '16: a photo added on one device is uploaded to private storage with a Photo record');
+    await sync(B);
+    let lb=await localPhotos(B);
+    ok(lb.length===1 && !lb[0].hasBlob && lb[0].uri===rp[0].file_uri,'16: another device gets the photo (image fetched when first shown)');
+    const srcs=await gallery(B);
+    lb=await localPhotos(B);
+    ok(srcs.length===1 && srcs[0]==='blob:' && lb[0].hasBlob,'16: the gallery shows it and keeps the image on that device');
+    const n1=calls.filter(c=>c.email==='b@test' && c.op==='CreateFileSignedUrl').length;
+    await gallery(B);
+    ok(calls.filter(c=>c.email==='b@test' && c.op==='CreateFileSignedUrl').length===n1,'16: showing it again downloads nothing');
+
+    await B.evaluate(async id=>{ const g=document.getElementById('testGallery'); const inp=g.querySelector(`.photo[data-photo-id="${id}"] .photo-caption`); inp.value='Before: cracked wall'; inp.dispatchEvent(new Event('change',{bubbles:true})); await new Promise(r=>setTimeout(r,300)); },lb[0].id);
+    await sync(B); await sync(A);
+    ok(table('Photo').find(r=>r.id===rp[0].id).caption==='Before: cracked wall' && (await localPhotos(A))[0].caption==='Before: cracked wall','16: a caption typed on one device reaches the others');
+
+    B.dialogs.length=0;
+    await B.evaluate(id=>handlePhotoClick({target:document.querySelector(`#testGallery .photo[data-photo-id="${id}"] [data-photo-action=delete]`)}),lb[0].id);
+    await sync(B);
+    ok(B.dialogs.some(d=>d.includes('Only an admin')) && (await localPhotos(B)).length===1 && !table('Photo').find(r=>r.id===rp[0].id).deletedAt,'16: a member cannot delete a shared photo');
+
+    await ADM.evaluate(()=>cloudSync());
+    const admPhotos=await localPhotos(ADM);
+    await ADM.evaluate(id=>deletePhotoIds([id]),admPhotos[0].id);
+    await sync(ADM);
+    ok(!!table('Photo').find(r=>r.id===rp[0].id).deletedAt,'16: an admin\'s delete marks the photo deleted in Base44');
+    await sync(A); await sync(B);
+    ok((await localPhotos(A)).length===0 && (await localPhotos(B)).length===0,'16: the deleted photo leaves the other devices');
+
+    // photos taken before sharing existed (only on this device): uploaded a few per sync
+    await A.evaluate(async pid=>{
+      const recs=[]; for(let i=0;i<5;i++){ const c=document.createElement('canvas'); c.width=10; c.height=10; c.getContext('2d').fillRect(0,0,10,10);
+        recs.push({id:'ph-old-'+i,owner:'project:'+pid,name:'old-'+i+'.jpg',caption:'',blob:await new Promise(r=>c.toBlob(r,'image/jpeg')),width:10,height:10,createdAt:new Date(Date.now()-86400000+i).toISOString()}); }
+      await putPhotos(recs);
+    },pid);
+    await sync(A);
+    const w1=await A.evaluate(()=>CLOUD.photosWaiting);
+    const n3=table('Photo').filter(r=>r.legacy_id.startsWith('ph-old-')).length;
+    ok(n3===3 && w1===2 && (await chip(A))!=='','16: older photos on a device upload 3 per sync ('+n3+' sent, '+w1+' waiting)');
+    await sync(A);
+    ok(table('Photo').filter(r=>r.legacy_id.startsWith('ph-old-')).length===5 && await A.evaluate(()=>CLOUD.photosWaiting)===0,'16: the rest upload on the next sync');
+    await sync(B);
+    ok((await localPhotos(B)).length===5 && (await gallery(B)).length===5,'16: and appear on the other devices');
+    const before=calls.filter(c=>c.email==='b@test').length;
+    await sync(B);
+    const photoCalls=calls.filter(c=>c.email==='b@test').slice(before).filter(c=>c.entity==='Photo' || c.entity==='Core');
+    ok(photoCalls.length===1 && photoCalls[0].op==='filter','16: a check with no photo changes costs one request ('+photoCalls.map(c=>c.op).join(',')+')');
+    ok(!table('Photo').some(r=>r.base64 || (r.extra && JSON.stringify(r.extra).includes('base64'))),'16: no image data in the Photo records (files are in private storage)');
   }
 
   // 14. app still works with cloud on

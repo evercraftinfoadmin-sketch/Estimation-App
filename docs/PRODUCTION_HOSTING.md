@@ -27,8 +27,9 @@ the publish and the site keeps the previous version. Only `index.html`, `css/` a
 1. **Before switching:** every browser that has records not yet on Base44 uploads them on the old
    address (☁ → *Upload local data*). Browser data does not move to a new web address by itself;
    after the switch the app downloads the shared data from Base44 at sign-in.
-   **Photos** are stored only in the browser that added them; they stay on the old address until
-   cloud photos are built.
+   **Photos** sync through Base44 once the Photo table exists (docs/BASE44_SETUP.md): sign in on the
+   old address on each device that has photos and leave it open until the cloud chip no longer
+   shows "uploading photos".
 2. Owner, in GitHub: *Settings → Pages → Build and deployment → Source: GitHub Actions*.
 3. Merge into `main`; the workflow publishes the site (Actions tab → *Publish production site*).
 4. Change the production Base44 sign-in page (`src/components/EvercraftRedirect.jsx`, `TARGET`) to

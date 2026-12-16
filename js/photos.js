@@ -5,7 +5,10 @@
    Photos are too large for localStorage, so they live in IndexedDB
    (database "constructionEstimatorPhotos", store "photos"):
    {id, owner:"project:<id>", name, caption, blob, width, height, createdAt}
-   Each photo is resized to at most PHOTO_MAX_SIDE px and saved as JPEG. */
+   Each photo is resized to at most PHOTO_MAX_SIDE px and saved as JPEG.
+   With the shared CRM (js/photocloud.js) a record also has rid (the Base44 Photo record),
+   file_uri (the private image file) and captionDirty; a photo from another device has
+   blob:null until it is first shown. */
 
 const PHOTO_DB = "constructionEstimatorPhotos";
 const PHOTO_STORE = "photos";
@@ -64,7 +67,28 @@ async function getPhoto(photoId){
 }
 
 function putPhotos(records){ return photoWrite(store=>records.forEach(r=>store.put(r))); }
-function deletePhotoIds(ids){ return photoWrite(store=>ids.forEach(id=>store.delete(id))); }
+// Shared photos deleted here are also marked deleted in Base44 (js/photocloud.js).
+async function deletePhotoIds(ids){
+  const gone=[];
+  for(const id of ids){ try{ const p=await getPhoto(id); if(p) gone.push(p); }catch(e){ /* not stored */ } }
+  await photoWrite(store=>ids.forEach(id=>store.delete(id)));
+  if(typeof notePhotosDeleted==="function") notePhotosDeleted(gone);
+}
+
+// A photo that is already shared: only owners and admins may delete it (as other shared records).
+async function photoDeleteRefused(photoId){
+  if(typeof cloudDeleteRefused!=="function") return false;
+  let p=null;
+  try{ p=await getPhoto(photoId); }catch(e){ return false; }
+  return !!(p && p.rid) && cloudDeleteRefused();
+}
+
+// The image to show: {url, revoke} or null (a shared photo while signed out, or not reachable).
+async function photoDisplayUrl(p){
+  if(p && p.blob) return {url:URL.createObjectURL(p.blob), revoke:true};
+  if(typeof photoImageUrl!=="function") return null;
+  try{ return await photoImageUrl(p); }catch(e){ return null; }
+}
 
 async function deleteOwnerPhotos(type, id){
   try{
@@ -160,6 +184,7 @@ async function addPhotoFiles(type, id, files){
   }
   failed+=files.length-images.length;
   if(records.length) await putPhotos(records);
+  if(records.length && typeof photoCloudChanged==="function") photoCloudChanged();
   return {added:records.length,failed};
 }
 
@@ -184,6 +209,15 @@ function photoGalleryShell(el){
 
 async function renderPhotoGallery(el){
   photoGalleryShell(el);
+  // data-loading: a redraw is under way (the photos on screen may still be the previous ones).
+  const token=String((Number(el.dataset.renderSeq) || 0)+1);
+  el.dataset.renderSeq=token;
+  el.dataset.loading="1";
+  try{ return await drawPhotoGallery(el); }
+  finally{ if(el.dataset.renderSeq===token) delete el.dataset.loading; }
+}
+
+async function drawPhotoGallery(el){
   const grid=el.querySelector(".photo-grid");
   const type=el.dataset.ownerType, id=el.dataset.ownerId;
   // Old image addresses are released only after their images have left the page.
@@ -201,7 +235,7 @@ async function renderPhotoGallery(el){
       inp.dispatchEvent(new Event("change",{bubbles:true})); // save it: a restored value raises no change event later
     });
     GALLERY_URLS.set(el,urls);
-    old.forEach(u=>URL.revokeObjectURL(u));
+    old.forEach(u=>{ if(String(u).startsWith("blob:")) URL.revokeObjectURL(u); });
   };
   if(!id){
     show(`<div class="photo-empty">${escapeHtml(el.dataset.emptyText || "No photos yet.")}</div>`);
@@ -218,11 +252,19 @@ async function renderPhotoGallery(el){
   }
   // Ignore a stale render if the gallery switched to another estimate/project meanwhile.
   if(el.dataset.ownerId!==id || el.dataset.ownerType!==type) return photos;
-  const urls=photos.map(p=>URL.createObjectURL(p.blob));
+  // Photos from other devices are fetched the first time (one by one, then kept on this device).
+  const urls=photos.map(p=>p.blob ? URL.createObjectURL(p.blob) : "");
+  for(const [i,p] of photos.entries()){
+    if(p.blob) continue;
+    const img=await photoDisplayUrl(p);
+    urls[i]=img ? img.url : "";
+  }
+  if(el.dataset.ownerId!==id || el.dataset.ownerType!==type){ urls.forEach(u=>{ if(u.startsWith("blob:")) URL.revokeObjectURL(u); }); return photos; }
   show(photos.length ? photos.map((p,i)=>`
     <figure class="photo" data-photo-id="${escapeHtml(p.id)}">
-      <button type="button" class="photo-view" data-photo-action="view" title="View photo">
-        <img src="${urls[i]}" alt="${escapeHtml(p.caption || p.name || "Photo")}" loading="lazy">
+      <button type="button" class="photo-view" data-photo-action="view" title="View photo"${urls[i] ? "" : " disabled"}>
+        ${urls[i] ? `<img src="${escapeHtml(urls[i])}" alt="${escapeHtml(p.caption || p.name || "Photo")}" loading="lazy">`
+          : `<span class="photo-missing">☁ ${typeof CLOUD!=="undefined" && CLOUD.role ? "Photo not available right now" : "Sign in to see this photo"}</span>`}
       </button>
       <button type="button" class="photo-delete" data-photo-action="delete" title="Delete photo" aria-label="Delete photo">✕</button>
       <input type="text" class="photo-caption" data-photo-action="caption" maxlength="120" placeholder="Add a caption" value="${escapeHtml(p.caption)}" aria-label="Photo caption">
@@ -268,6 +310,7 @@ async function handlePhotoClick(event){
   if(btn.dataset.photoAction==="view"){
     openPhotoViewer(btn.querySelector("img").src, gallery.querySelector(`.photo[data-photo-id="${CSS.escape(photoId)}"] .photo-caption`).value);
   }else if(btn.dataset.photoAction==="delete"){
+    if(await photoDeleteRefused(photoId)) return;
     if(!confirm("Delete this photo?")) return;
     await deletePhotoIds([photoId]);
     await renderPhotoGallery(gallery);
@@ -281,7 +324,9 @@ async function handlePhotoCaption(event){
   const photo=await getPhoto(input.closest(".photo").dataset.photoId);
   if(!photo) return;
   photo.caption=input.value.trim().slice(0,120);
+  photo.captionDirty=true;
   await putPhotos([photo]);
+  if(typeof photoCloudChanged==="function") photoCloudChanged();
 }
 
 function openPhotoViewer(src, caption){

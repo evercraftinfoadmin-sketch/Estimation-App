@@ -16,8 +16,9 @@
    - Each Base44 app has its own copy of the data and its own sign-in in this browser
      (storageKey in core.js), so test and production never mix.
    - Only owners/admins delete shared records; members get a message instead.
-   CRM photos stay in this browser for now (cloud photos are a later step); in cloud mode they
-   are never deleted automatically, because a project can come back from the cloud. */
+   CRM photos and attachments are shared through the Photo table and Base44's private file
+   storage (js/photocloud.js); in cloud mode they are never deleted automatically, because a
+   project can come back from the cloud. */
 
 const CLOUD_SDK_URL = "https://cdn.jsdelivr.net/npm/@base44/sdk@0.8.52/+esm";
 // Base44 allows about 40 requests a minute (measured on the free plan), so background
@@ -568,7 +569,7 @@ async function cloudSyncOnce(){
   setCloudState("syncing");
   const meta=cloudMeta();
   CLOUD.failures=[];
-  let changed=false, conflicts=0, unmigrated=0;
+  let changed=false, conflicts=0, unmigrated=0, photosChanged=false;
   const pendingBy={};
   try{
     // Categories and services first: estimates refer to them.
@@ -595,6 +596,13 @@ async function cloudSyncOnce(){
       if(cloudFatalError(err)) throw err;
       cloudRecordFailure(ACTIVITY_ENTITY,"",`${ACTIVITY_ENTITY}: ${cloudErrorMessage(err)} (is the table set up in Base44?)`);
     }
+    // Photos and attachments (js/photocloud.js). A table not set up yet does not stop the sync.
+    try{
+      if(await cloudSyncPhotos(meta)) photosChanged=true;
+    }catch(err){
+      if(cloudFatalError(err)) throw err;
+      cloudRecordFailure(PHOTO_ENTITY,"",`${PHOTO_ENTITY}: ${cloudErrorMessage(err)} (is the table set up in Base44?)`);
+    }
     // Settings and the estimate counter: on the first sync, after a local change to settings or
     // estimates, and every few minutes.
     if(!meta.initialized || CLOUD.settingsDirty || Date.now()-(CLOUD.settingsSyncedAt || 0)>CLOUD_SETTINGS_EVERY_MS){
@@ -612,6 +620,7 @@ async function cloudSyncOnce(){
     CLOUD.unsaved=cloudUnsavedCount();
     const notes=[];
     if(conflicts) notes.push(`${conflicts} conflict(s): the cloud version was kept`);
+    if(CLOUD.photosWaiting) notes.push(`uploading photos: ${CLOUD.photosWaiting} to go`);
     if(CLOUD.failures.length) notes.push(CLOUD.failures.slice(0,3).map(f=>f.reason).join("; "));
     setCloudState("synced", notes.join(" · "));
     // One-time repair of sent estimates still at Draft (estimates.js); its save is uploaded next.
@@ -630,6 +639,7 @@ async function cloudSyncOnce(){
     changed=true; // part of the data may have arrived before the error
   }
   if(changed) refreshVisibleData();
+  if(photosChanged) refreshPhotoViews();
 }
 
 // One sync at a time. A request that arrives while one runs makes it run again right after,
