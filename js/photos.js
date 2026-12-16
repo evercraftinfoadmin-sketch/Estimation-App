@@ -209,6 +209,15 @@ function photoGalleryShell(el){
 
 async function renderPhotoGallery(el){
   photoGalleryShell(el);
+  // data-loading: a redraw is under way (the photos on screen may still be the previous ones).
+  const token=String((Number(el.dataset.renderSeq) || 0)+1);
+  el.dataset.renderSeq=token;
+  el.dataset.loading="1";
+  try{ return await drawPhotoGallery(el); }
+  finally{ if(el.dataset.renderSeq===token) delete el.dataset.loading; }
+}
+
+async function drawPhotoGallery(el){
   const grid=el.querySelector(".photo-grid");
   const type=el.dataset.ownerType, id=el.dataset.ownerId;
   // Old image addresses are released only after their images have left the page.
@@ -244,10 +253,11 @@ async function renderPhotoGallery(el){
   // Ignore a stale render if the gallery switched to another estimate/project meanwhile.
   if(el.dataset.ownerId!==id || el.dataset.ownerType!==type) return photos;
   // Photos from other devices are fetched the first time (one by one, then kept on this device).
-  const urls=[];
-  for(const p of photos){
+  const urls=photos.map(p=>p.blob ? URL.createObjectURL(p.blob) : "");
+  for(const [i,p] of photos.entries()){
+    if(p.blob) continue;
     const img=await photoDisplayUrl(p);
-    urls.push(img ? img.url : "");
+    urls[i]=img ? img.url : "";
   }
   if(el.dataset.ownerId!==id || el.dataset.ownerType!==type){ urls.forEach(u=>{ if(u.startsWith("blob:")) URL.revokeObjectURL(u); }); return photos; }
   show(photos.length ? photos.map((p,i)=>`
