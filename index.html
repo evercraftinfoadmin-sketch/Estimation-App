@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Estimate Builder + CRM</title>
 <!-- Bump ?v= on every release so browsers/CDNs never mix old scripts with a new page. -->
-<link rel="stylesheet" href="css/styles.css?v=2026.12.15c">
+<link rel="stylesheet" href="css/styles.css?v=2026.12.17a">
 </head>
 <body>
 
@@ -181,6 +181,7 @@
         <input id="crmSearch" type="search" placeholder="Search client, phone, address or estimate #" aria-label="Search CRM">
         <select id="crmFolder" aria-label="Folder"><option value="">Current leads</option></select>
         <select id="crmAddressFilter" aria-label="Address filter"><option value="all">All addresses</option></select>
+        <select id="crmSourceFilter" aria-label="Lead source"><option value="all">All sources</option></select>
       </div>
       <div class="kanban-tabs" id="crmStageTabs" role="tablist" aria-label="CRM stages"></div>
       <div class="kanban" id="crmBoard"></div>
@@ -667,6 +668,17 @@
               <option value="old-crm">Old CRM leads</option>
             </select>
           </div>
+          <div class="field span-3"><span class="field-label">Lead source</span>
+            <div class="lead-src-picks" role="group" aria-label="Lead source">
+              <label class="lead-src-pick" title="Google"><input type="checkbox" id="pmSrc_G"> <span class="lead-src lead-src-g">G</span> Google</label>
+              <label class="lead-src-pick" title="Yelp"><input type="checkbox" id="pmSrc_Y"> <span class="lead-src lead-src-y">Y</span> Yelp</label>
+              <label class="lead-src-pick" title="Referral"><input type="checkbox" id="pmSrc_R"> <span class="lead-src lead-src-r">R</span> Referral</label>
+              <label class="lead-src-pick" title="Thumbtack"><input type="checkbox" id="pmSrc_T"> <span class="lead-src lead-src-t">T</span> Thumbtack</label>
+              <label class="lead-src-pick" title="AI source"><input type="checkbox" id="pmSrc_A"> <span class="lead-src lead-src-a">A</span> AI source</label>
+              <label class="lead-src-pick" title="2+ projects with us"><input type="checkbox" id="pmSrc_B"> <span class="lead-src lead-src-b">B</span> 2+ projects with us</label>
+              <label class="lead-src-pick" title="Rework"><input type="checkbox" id="pmSrc_Re"> <span class="lead-src lead-src-re">Re</span> Rework</label>
+            </div>
+          </div>
           <div class="field"><label for="pmProspectStatus">Prospect Status</label>
             <select id="pmProspectStatus">
               <option value="quote_sent">Quote sent</option>
@@ -961,7 +973,7 @@
 <script src="js/estimates.js?v=2026.12.15c"></script>
 <script src="js/changeorders.js?v=2026.12.15c"></script>
 <script src="js/calendar.js?v=2026.12.15c"></script>
-<script src="js/crm.js?v=2026.12.15c"></script>
+<script src="js/crm.js?v=2026.12.17a"></script>
 <script src="js/clients.js?v=2026.12.15c"></script>
 <script src="js/calview.js?v=2026.12.15c"></script>
 <script src="js/invoices.js?v=2026.12.15c"></script>
@@ -972,6 +984,6 @@
 <script src="js/mail.js?v=2026.12.15c"></script>
 <script src="js/signing.js?v=2026.12.15c"></script>
 <script src="js/activity.js?v=2026.12.15c"></script>
-<script src="js/app.js?v=2026.12.15c"></script>
+<script src="js/app.js?v=2026.12.17a"></script>
 </body>
 </html>

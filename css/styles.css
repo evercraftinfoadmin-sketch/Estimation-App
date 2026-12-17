@@ -722,3 +722,19 @@ a.btn{text-decoration:none}
   .kcard-actions .btn{flex:1 1 40%;font-size:14px;padding:10px 8px;white-space:normal;line-height:1.2}
   .kcard-actions .btn-primary{flex-basis:100%;order:9}
 }
+
+/* ---------- Lead source (CRM) ---------- */
+.field-label{display:block;font-size:12px;font-weight:700;margin:0 0 5px;color:#374151}
+.lead-src-picks{display:flex;flex-wrap:wrap;gap:6px}
+.lead-src-pick{display:inline-flex;align-items:center;gap:5px;margin:0;padding:5px 9px;border:1px solid #d1d5db;border-radius:999px;font-weight:500;font-size:12px;cursor:pointer;background:#fff}
+.lead-src-pick input{width:auto;margin:0}
+.lead-src-pick:has(input:checked){border-color:var(--primary);background:var(--primary-soft)}
+.lead-sources{display:inline-flex;flex-wrap:wrap;gap:3px;vertical-align:middle;margin-left:4px}
+.lead-src{display:inline-block;min-width:18px;padding:1px 5px;border-radius:5px;font-size:10px;font-weight:800;line-height:15px;text-align:center;color:#fff;background:#64748b}
+.lead-src-g{background:#2563eb}
+.lead-src-y{background:#dc2626}
+.lead-src-r{background:#16a34a}
+.lead-src-t{background:#0891b2}
+.lead-src-a{background:#7c3aed}
+.lead-src-b{background:#d97706}
+.lead-src-re{background:#475569}

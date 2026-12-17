@@ -116,6 +116,7 @@ function wireEvents(){
   $("crmSearch").addEventListener("input",renderCrmBoard);
   $("crmAddressFilter").addEventListener("change",renderCrmBoard);
   $("crmFolder").addEventListener("change",renderCrmBoard);
+  $("crmSourceFilter").addEventListener("change",renderCrmBoard);
   $("crmBoard").addEventListener("click",handleCrmBoard);
   $("crmBoard").addEventListener("change",handleCrmBoard);
   $("crmStageTabs").addEventListener("click",e=>{ const t=e.target.closest(".kanban-tab"); if(t) selectCrmMobileStage(t.dataset.stage); });
