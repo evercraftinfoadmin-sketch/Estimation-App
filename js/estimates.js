@@ -673,8 +673,9 @@ function saveEstimate(){
   const onSibling=project && project.estimateId && project.estimateId!==record.id && record.optionGroup &&
     (getEstimate(project.estimateId)||{}).optionGroup===record.optionGroup;
   if(record.changeOrderOf){
-    // The project stays on the original estimate; its total follows the accepted change orders.
-    if(record.crmProjectId) refreshProjectContract(record.crmProjectId);
+    // The project stays on the original estimate; its total and the job's invoice follow the
+    // accepted change orders.
+    changeOrderChanged(record);
   }else if(record.crmProjectId && !onSibling && estimateBecomesMain(project,record)){
     const link=linkProjectToEstimate(record.crmProjectId,record);
     if(link && link.addressBlocked) setTimeout(()=>showToast("The CRM project keeps its verified address. Verify this address to update both."),2700);
@@ -815,7 +816,7 @@ function deleteEstimate(id){
   rest.forEach(e=>{ if(e.changeOrderOf===id) Object.assign(e,others.length ? {changeOrderOf:others[0].id} : {changeOrderOf:"",changeOrderSeq:0},{updatedAt:nowISO()}); });
   if(!saveEstimates(rest)) return;
   if(isChangeOrder(est)){
-    if(est.crmProjectId) refreshProjectContract(est.crmProjectId);
+    changeOrderChanged(est);
   }else if(others.length){
     // The CRM project moves to a remaining option; a single remaining one is a normal estimate again.
     if(others.length===1) updateEstimate(others[0].id,{optionGroup:"",optionLabel:"",updatedAt:nowISO()});
@@ -850,7 +851,7 @@ function setEstimateStatus(id, status){
 // saved record) and the CRM project show the new status at once, without a reload.
 function refreshAfterEstimateStatus(est){
   if(BUILDER.id===est.id) BUILDER.status=est.status;
-  if(isChangeOrder(est)){ if(est.crmProjectId) refreshProjectContract(est.crmProjectId); }
+  if(isChangeOrder(est)) changeOrderChanged(est);
   else syncProjectFromEstimateStatus(est);
   updateBuilderMeta();
   renderSavedEstimates();

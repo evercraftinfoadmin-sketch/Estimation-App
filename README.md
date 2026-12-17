@@ -30,7 +30,18 @@ under **Credit (work removed)**: those lines are subtracted, so a change order c
 side panel shows the original contract, previously approved change orders and the new contract
 total, and so do the PDF and the email. Send, email or send it for signature like an estimate; a
 signed change order is Accepted automatically. Accepted change orders are added to the CRM project's
-total (the card shows "🔁 N change orders"), and a new invoice for the job includes their lines.
+total (the card shows "🔁 N change orders").
+
+**One invoice per job, change orders included**: change orders are never billed on a separate
+invoice. Each approved change order is added to the job's invoice automatically as its own group of
+lines (number, approval date, description, cost), also when the invoice was made and sent earlier.
+If an approved change order is edited, its lines on the invoice are replaced; if it is un-approved
+(rejected / back to draft) or deleted, they are removed. The invoice, its PDF and its email show
+**Original estimate**, each change order, **Approved change orders**, **Updated total**,
+**Payments received** and **Remaining balance**, so the client receives one consolidated invoice.
+The change orders stay separate records (create, edit, approve, sign and track them as before); the
+project window shows which invoice bills each one. Older invoices whose change order lines were
+copied by name are linked to them when opened, never duplicated.
 The CRM project stays linked to the original estimate. Duplicate on a change order makes the next
 change order of the same job.
 

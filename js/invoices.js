@@ -5,7 +5,10 @@
    it (estimateId) but never changes it: the signed estimate stays the contract. A client with
    several signed estimates gets one invoice per estimate. Payments received are recorded on the
    invoice; Amount paid / Remaining balance and the payment status (Unpaid, Partially Paid,
-   Paid in Full) follow from them. Numbers: INV-<year>-<NNNN>, a separate sequence from estimates. */
+   Paid in Full) follow from them. Numbers: INV-<year>-<NNNN>, a separate sequence from estimates.
+   Change orders are never billed on their own invoice: each approved change order is a group of
+   lines on the job's one invoice, which shows Original estimate + Approved change orders = Updated
+   total − Payments received = Remaining balance (see "Change orders on the job's invoice"). */
 
 const INVOICE_PAYMENT_METHODS = ["Cash","Check","Card","Zelle","Bank transfer","Other"];
 const INVOICE_DUE_DAYS = 7;
@@ -29,7 +32,9 @@ function normalizeInvoice(i){
     description:String(it.description ?? ""),
     quantity:amount(it.quantity),
     price:amount(it.price),
-    total:round2(it.category===CREDIT_CATEGORY ? -amount(Math.abs(num(it.total))) : amount(it.total))
+    total:round2(it.category===CREDIT_CATEGORY ? -amount(Math.abs(num(it.total))) : amount(it.total)),
+    // A line of an approved change order: that change order's id.
+    ...(it.changeOrderId ? {changeOrderId:String(it.changeOrderId)} : {})
   }));
   const payments=(Array.isArray(i.payments) ? i.payments : []).filter(p=>p).map(p=>({
     id:String(p.id || uid("pay")),
@@ -46,6 +51,13 @@ function normalizeInvoice(i){
     estimateId:i.estimateId || null,
     estimateNumber:String(i.estimateNumber ?? ""),
     estimateOption:String(i.estimateOption ?? ""),
+    // The approved change orders billed on this invoice: id, number, seq (1, 2…), when approved and
+    // added, and sig (the change order's content when its lines were copied).
+    changeOrders:(Array.isArray(i.changeOrders) ? i.changeOrders : []).filter(c=>c && c.id).map(c=>({
+      id:String(c.id), estimateNumber:String(c.estimateNumber ?? ""), seq:Math.max(1,parseInt(c.seq,10) || 1),
+      description:String(c.description ?? ""), createdAt:String(c.createdAt ?? ""),
+      approvedAt:String(c.approvedAt ?? ""), addedAt:String(c.addedAt ?? ""), sig:String(c.sig ?? "")
+    })),
     crmProjectId:i.crmProjectId || null,
     // The client and the property (address) of the job, for the client's invoice list.
     client_id:String(i.client_id ?? ""),
@@ -143,12 +155,13 @@ function newInvoiceRecord(data={}){
 
 // "Work as described in estimate EST-2026-1042 (Option B): Drywall, Painting. Includes approved
 // Change Order 1." — the starting scope of work of an invoice made from an estimate.
-function invoiceScopeFromEstimate(est){
+// labels: the change orders on the invoice (default: the estimate's approved ones).
+function invoiceScopeFromEstimate(est, labels){
   const cats=estimateCategories(est).filter(c=>c.key!==CREDIT_CATEGORY && est.items.some(it=>it.category===c.key)).map(c=>c.label);
-  const cos=changeOrdersFor(est).filter(changeOrderApproved);
+  const cos=labels || changeOrdersFor(est).filter(changeOrderApproved).map(changeOrderLabel);
   return `Work as described in estimate ${est.estimateNumber}${est.optionLabel?` (${est.optionLabel})`:""}`+
     (cats.length ? `: ${cats.join(", ")}.` : ".")+
-    (cos.length ? ` Includes approved ${cos.map(changeOrderLabel).join(", ")}.` : "");
+    (cos.length ? ` Includes approved ${cos.join(", ")}.` : "");
 }
 
 // A new invoice record from one estimate: a separate copy (new line ids) of its client, address,
@@ -156,15 +169,150 @@ function invoiceScopeFromEstimate(est){
 // It keeps the estimate's id, its CRM project, client and property. The estimate is not changed.
 function invoiceFromEstimate(est, projectId){
   const project=(projectId && getProject(projectId)) || projectForEstimate(est);
-  return newInvoiceRecord({
+  const base=newInvoiceRecord({
     estimateId:est.id, estimateNumber:est.estimateNumber, estimateOption:est.optionGroup ? est.optionLabel : "",
     crmProjectId:(project && project.id) || est.crmProjectId || null,
     client_id:(project && project.client_id) || est.client_id || "", propertyId:(project && project.propertyId) || "",
     clientName:est.clientName, clientEmail:est.clientEmail, clientPhone:est.clientPhone, address:est.address,
-    items:[...clone(est.items).map(it=>({...it,id:uid("li"),categoryName:it.categoryName || categoryLabel(it.category)})),...changeOrderInvoiceItems(est)],
+    items:clone(est.items).map(it=>({...it,id:uid("li"),categoryName:it.categoryName || categoryLabel(it.category)})),
     markup:0, taxRate:est.taxRate, taxMode:est.taxMode, clientMessage:est.clientMessage || "",
-    scope:invoiceScopeFromEstimate(est)
+    scope:invoiceScopeFromEstimate(est,[])
   });
+  return applyChangeOrdersToInvoice(base,est).invoice;
+}
+
+/* ---------- Change orders on the job's invoice ----------
+   A job has ONE invoice, made from its estimate. Every approved change order of the estimate is
+   billed on it as its own group of lines (each line keeps changeOrderId), so the client always
+   receives one consolidated invoice: Original estimate + Approved change orders = Updated total,
+   − Payments received = Remaining balance. invoice.changeOrders records which change orders are on
+   the invoice and the content they had when copied (sig), so the invoice follows each change
+   order: approved → added, edited → its lines replaced, un-approved or deleted → removed. Lines
+   edited by hand on the invoice stay as long as the change order itself does not change. The
+   change orders stay separate records in the CRM (created, edited, approved and tracked there). */
+
+function changeOrderSig(co){
+  return JSON.stringify([amount(co.taxRate),co.items.map(it=>[it.category,it.name,it.description,amount(it.quantity),amount(it.price)])]);
+}
+
+function invoiceChangeOrderRecord(co, old){
+  return {id:co.id, estimateNumber:co.estimateNumber, seq:co.changeOrderSeq || 1,
+    description:changeOrderDescription(co), createdAt:String(co.createdAt || ""),
+    approvedAt:(old && old.approvedAt) || changeOrderApprovedDate(co), addedAt:(old && old.addedAt) || nowISO(), sig:changeOrderSig(co)};
+}
+
+// The invoice brought up to date with the approved change orders of its estimate (est).
+// Returns {invoice, changed, changes:[{type:"added"|"updated"|"removed", label}]}; saves nothing.
+function applyChangeOrdersToInvoice(inv, est, list=loadEstimates()){
+  const same={invoice:inv, changed:false, changes:[]};
+  if(!est || inv.status==="void") return same;
+  const cos=changeOrdersFor(est,list);
+  const byId=new Map(cos.map(c=>[c.id,c]));
+  let items=inv.items.map(it=>({...it}));
+  let recs=inv.changeOrders.map(r=>({...r}));
+  const changes=[];
+  const labelsBefore=recs.slice().sort((a,b)=>a.seq-b.seq).map(r=>`Change Order ${r.seq}`);
+  // Older invoices copied change order lines by name only ("Change Order 1 · …"): they are
+  // linked to their change order, never added a second time.
+  for(const c of cos){
+    const prefix=changeOrderLinePrefix(c);
+    const mine=items.filter(it=>!it.changeOrderId && String(it.name).startsWith(prefix));
+    if(!mine.length) continue;
+    mine.forEach(it=>{ it.changeOrderId=c.id; });
+    if(!recs.some(r=>r.id===c.id)) recs.push(invoiceChangeOrderRecord(c));
+  }
+  // Deleted, or no longer approved: its lines leave the invoice.
+  for(const r of recs.slice()){
+    const c=byId.get(r.id);
+    if(c && changeOrderApproved(c)) continue;
+    items=items.filter(it=>it.changeOrderId!==r.id);
+    recs=recs.filter(x=>x.id!==r.id);
+    changes.push({type:"removed", label:c ? changeOrderLabel(c) : `Change Order ${r.seq}`});
+  }
+  // Newly approved: added. Changed since it was copied: its lines replaced.
+  for(const c of cos.filter(changeOrderApproved)){
+    const r=recs.find(x=>x.id===c.id);
+    if(!r){
+      items.push(...changeOrderInvoiceLines(c));
+      recs.push(invoiceChangeOrderRecord(c));
+      changes.push({type:"added", label:changeOrderLabel(c)});
+    }else if(r.sig!==changeOrderSig(c)){
+      items=items.filter(it=>it.changeOrderId!==c.id).concat(changeOrderInvoiceLines(c));
+      Object.assign(r,invoiceChangeOrderRecord(c,r));
+      changes.push({type:"updated", label:changeOrderLabel(c)});
+    }else{
+      Object.assign(r,{estimateNumber:c.estimateNumber, seq:c.changeOrderSeq || r.seq, description:changeOrderDescription(c)});
+    }
+  }
+  // The original lines first, then each change order's lines (Change Order 1, 2, …).
+  recs.sort((a,b)=>a.seq-b.seq || String(a.createdAt).localeCompare(String(b.createdAt)));
+  const onInvoice=new Set(recs.map(r=>r.id));
+  items=[...items.filter(it=>!onInvoice.has(it.changeOrderId)), ...recs.flatMap(r=>items.filter(it=>it.changeOrderId===r.id))];
+  // The scope of work follows too, unless it was rewritten by hand.
+  let scope=inv.scope;
+  const estOfInvoice=(inv.estimateId && list.find(e=>e.id===inv.estimateId)) || est;
+  if(scope===invoiceScopeFromEstimate(estOfInvoice,labelsBefore)) scope=invoiceScopeFromEstimate(estOfInvoice,recs.map(r=>`Change Order ${r.seq}`));
+  const next=computeInvoice(normalizeInvoice({...inv, items, changeOrders:recs, scope}));
+  const key=x=>JSON.stringify([x.items,x.changeOrders,x.scope]);
+  if(key(next)===key(computeInvoice(normalizeInvoice(inv)))) return same;
+  return {invoice:next, changed:true, changes};
+}
+
+// The job's invoice (not void) of an estimate or of any option of its offer, or null.
+function invoiceForChangeOrder(est){
+  if(!est) return null;
+  if(isChangeOrder(est)) est=changeOrderParent(est);
+  if(!est) return null;
+  const ids=new Set(estimateOptions(est).map(e=>e.id));
+  return loadInvoices().find(i=>i.status!=="void" && ids.has(i.estimateId)) || null;
+}
+
+// After a change order changed: the job's invoice is updated and saved (nothing when the job
+// has no invoice yet: a new invoice includes the approved change orders anyway).
+function syncChangeOrdersOnInvoice(est, {quiet=false}={}){
+  const inv=invoiceForChangeOrder(est);
+  if(!inv) return [];
+  const invEst=getEstimate(inv.estimateId);
+  const r=applyChangeOrdersToInvoice(inv,invEst);
+  if(!r.changed) return [];
+  const list=loadInvoices();
+  const index=list.findIndex(i=>i.id===inv.id);
+  if(index<0) return [];
+  list[index]={...r.invoice, updatedAt:nowISO()};
+  if(!saveInvoices(list)) return [];
+  if(typeof renderInvoicesPage==="function" && $("invoicesBody")) renderInvoicesPage();
+  if(!quiet && r.changes.length){
+    const what=r.changes.map(c=>`${c.label} ${c.type}`).join(", ");
+    const saved=list[index];
+    setTimeout(()=>showToast(`Invoice ${saved.invoiceNumber} updated: ${what}. Updated total ${money(saved.total)}, remaining balance ${money(saved.balance)}.`+
+      (saved.status==="sent" ? " Send the updated invoice to the client." : "")),2700);
+  }
+  return r.changes;
+}
+
+// The invoice split for the client: the original estimate and each approved change order (with
+// its own client total, taxes included), or null for an invoice without change orders.
+function invoiceBreakdown(inv){
+  const recs=inv.changeOrders.filter(r=>inv.items.some(it=>it.changeOrderId===r.id));
+  if(!recs.length) return null;
+  const cos=recs.map(r=>{
+    const co=getEstimate(r.id);
+    const items=inv.items.filter(it=>it.changeOrderId===r.id);
+    return {...r, label:`Change Order ${r.seq}`, items,
+      description:co ? changeOrderDescription(co) : r.description,
+      total:computeEstimateTotals({items,taxRate:inv.taxRate}).grandTotal};
+  });
+  const ids=new Set(recs.map(r=>r.id));
+  const approved=round2(cos.reduce((t,c)=>t+c.total,0));
+  return {baseItems:inv.items.filter(it=>!ids.has(it.changeOrderId)), base:round2(inv.total-approved),
+    cos, approved, total:inv.total, paid:inv.paid, balance:inv.status==="void" ? 0 : inv.balance};
+}
+
+// "Change Order 1 · Drywall Repair" → "Drywall Repair" (under the change order's own heading).
+function invoiceLineName(it, co){
+  const name=String(it.name || "");
+  const prefix=co ? `${co.label} · ` : "";
+  return prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
 }
 
 function invoicesForEstimate(estimateId){ return loadInvoices().filter(i=>i.estimateId===estimateId && i.status!=="void"); }
@@ -305,6 +453,8 @@ function handleInvoicesTable(e){
 /* ---------- Editor ---------- */
 
 function openInvoiceEditor(id, draft){
+  // The job's invoice always shows its approved change orders (also ones approved on another device).
+  if(id){ const cur=getInvoice(id); if(cur && cur.estimateId && getEstimate(cur.estimateId)) syncChangeOrdersOnInvoice(getEstimate(cur.estimateId)); }
   const inv=id ? getInvoice(id) : draft;
   if(!inv) return;
   EDITING_INVOICE={...clone(inv), isNew:!id};
@@ -459,7 +609,8 @@ function readInvoiceForm(){
 
 function renderInvoiceEditor(){
   const inv=EDITING_INVOICE=({...computeInvoice(normalizeInvoice(EDITING_INVOICE)), isNew:EDITING_INVOICE.isNew});
-  $("invItems").innerHTML=inv.items.map(it=>`
+  const bd=invoiceBreakdown(inv);
+  const row=it=>`
     <tr data-id="${escapeHtml(it.id)}">
       <td><input data-f="name" value="${escapeHtml(it.name)}" placeholder="Service" aria-label="Service"></td>
       <td><input data-f="description" value="${escapeHtml(it.description)}" placeholder="Description (optional)" aria-label="Description"></td>
@@ -467,7 +618,12 @@ function renderInvoiceEditor(){
       <td class="num"><input data-f="price" type="number" step="any" min="0" value="${it.price}" aria-label="Price"></td>
       <td class="num nowrap" data-total>${money(it.total)}</td>
       <td><button type="button" class="btn-icon" data-inv="remove-line" aria-label="Remove line">✕</button></td>
-    </tr>`).join("") || `<tr><td colspan="6" class="muted">No lines yet. Add a line.</td></tr>`;
+    </tr>`;
+  $("invItems").innerHTML=!bd ? inv.items.map(row).join("") || `<tr><td colspan="6" class="muted">No lines yet. Add a line.</td></tr>`
+    : `<tr class="inv-group"><td colspan="6">Original estimate${inv.estimateNumber?` · ${escapeHtml(inv.estimateNumber)}`:""}</td></tr>`+bd.baseItems.map(row).join("")
+      +bd.cos.map(c=>`<tr class="inv-group inv-group-co"><td colspan="6">🔁 ${escapeHtml(c.label)} · ${escapeHtml(c.estimateNumber)} · approved ${escapeHtml(formatDate(c.approvedAt)||"—")}
+        <span class="small">(from the change order record; it updates when the change order changes)</span>${c.description?`<div class="small">${escapeHtml(c.description)}</div>`:""}</td></tr>`
+        +c.items.map(row).join("")).join("");
   $("invPayments").innerHTML=inv.payments.map(p=>`
     <tr data-pay="${escapeHtml(p.id)}"><td class="nowrap">${escapeHtml(formatDate(p.date))}</td><td>${escapeHtml(p.method)}</td>
       <td>${escapeHtml(p.note)}</td><td class="num nowrap">${money(p.amount)}</td>
@@ -484,11 +640,16 @@ function renderInvoiceTotals(){
     if(it) row.querySelector("[data-total]").textContent=money(it.total);
   });
   const due=invoiceAmountDueNow(inv);
+  const bd=invoiceBreakdown(inv);
   $("invTotals").innerHTML=`
     <div class="sum-row"><span>Subtotal</span><span>${money(inv.subtotal)}</span></div>
     <div class="sum-row"><span>Sales Tax (${formatQty(inv.taxRate)}%)</span><span>${money(inv.taxAmount)}</span></div>
-    <div class="sum-row sum-strong"><span>INVOICE TOTAL</span><span>${money(inv.total)}</span></div>
-    <div class="sum-row"><span>Amount paid</span><span id="invPaid">${money(inv.paid)}</span></div>
+    ${bd ? `<div id="invBreakdown" class="inv-breakdown">
+      <div class="sum-row"><span>Original estimate</span><span>${money(bd.base)}</span></div>
+      ${bd.cos.map(c=>`<div class="sum-row sum-sub"><span>${escapeHtml(c.label)} · ${escapeHtml(c.estimateNumber)}</span><span>${money(c.total)}</span></div>`).join("")}
+      <div class="sum-row"><span>Approved change orders</span><span>${money(bd.approved)}</span></div></div>` : ""}
+    <div class="sum-row sum-strong"><span>${bd ? "UPDATED TOTAL" : "INVOICE TOTAL"}</span><span>${money(inv.total)}</span></div>
+    <div class="sum-row"><span>${bd ? "Payments received" : "Amount paid"}</span><span id="invPaid">${money(inv.paid)}</span></div>
     <div class="sum-row sum-strong"><span>REMAINING BALANCE</span><span id="invBalance">${money(inv.status==="void"?0:inv.balance)}</span></div>
     ${due>0 && due<inv.balance ? `<div class="sum-row"><span>Amount due now</span><span id="invDueNow">${money(due)}</span></div>` : ""}
     <div><span class="status-badge inv-${st.key}" id="invStatus">${st.label}</span></div>`;
@@ -652,6 +813,9 @@ function deleteInvoice(id){
 
 function renderInvoicePrint(inv){
   const st=invoicePaymentStatus(inv);
+  const bd=invoiceBreakdown(inv);
+  const lineRows=(items,total,co)=>clientPricedLines(items,total).map(it=>`<tr><td>${escapeHtml(invoiceLineName(it,co)||"Service")}${it.description?`<div class="pv-desc">${escapeHtml(it.description)}</div>`:""}</td>
+            <td class="num">${formatQty(it.quantity)}</td><td class="num">${clientUnitPrice(it)}</td><td class="num">${money(it.total)}</td></tr>`).join("");
   const companyLine=companyContactParts().map(escapeHtml).join(" · ");
   $("printView").innerHTML=`
     <div class="pv">
@@ -677,15 +841,24 @@ function renderInvoicePrint(inv){
       <section class="pv-section">
         <table class="pv-table">
           <thead><tr><th>Service</th><th class="num">Quantity</th><th class="num">Price</th><th class="num">Total</th></tr></thead>
-          <tbody>${clientPricedLines(inv.items,inv.total).map(it=>`<tr><td>${escapeHtml(it.name||"Service")}${it.description?`<div class="pv-desc">${escapeHtml(it.description)}</div>`:""}</td>
-            <td class="num">${formatQty(it.quantity)}</td><td class="num">${clientUnitPrice(it)}</td><td class="num">${money(it.total)}</td></tr>`).join("")}</tbody>
+          <tbody>${bd
+            ? `<tr class="pv-group"><td colspan="3">Original estimate${inv.estimateNumber?` · ${escapeHtml(inv.estimateNumber)}`:""}</td><td class="num">${money(bd.base)}</td></tr>`
+              +lineRows(bd.baseItems,bd.base)
+              +bd.cos.map(c=>`<tr class="pv-group"><td colspan="3">${escapeHtml(c.label)} · ${escapeHtml(c.estimateNumber)}${c.approvedAt?` · Approved ${escapeHtml(formatDate(c.approvedAt))}`:""}
+                  ${c.description?`<div class="pv-desc">${escapeHtml(c.description)}</div>`:""}</td><td class="num">${money(c.total)}</td></tr>`
+                +lineRows(c.items,c.total,c)).join("")
+            : lineRows(inv.items,inv.total)}</tbody>
         </table>
       </section>
       <table class="pv-totals">
-        <tr class="pv-grand"><td>TOTAL</td><td class="num">${money(inv.total)}</td></tr>
+        ${bd ? `<tr><td>Original estimate</td><td class="num">${money(bd.base)}</td></tr>
+          ${bd.cos.map(c=>`<tr><td>${escapeHtml(c.label)} (${escapeHtml(c.estimateNumber)})</td><td class="num">${money(c.total)}</td></tr>`).join("")}
+          <tr><td>Approved change orders</td><td class="num">${money(bd.approved)}</td></tr>` : ""}
+        <tr class="pv-grand"><td>${bd ? "UPDATED TOTAL" : "TOTAL"}</td><td class="num">${money(inv.total)}</td></tr>
         <tr><td colspan="2" class="pv-muted">All taxes included</td></tr>
         ${inv.payments.map(p=>`<tr><td>Paid ${escapeHtml(formatDate(p.date))} · ${escapeHtml(p.method)}</td><td class="num">−${money(p.amount)}</td></tr>`).join("")}
-        <tr class="pv-grand"><td>${st.key==="void"?"VOID":"BALANCE DUE"}</td><td class="num">${money(st.key==="void"?0:inv.balance)}</td></tr>
+        ${bd ? `<tr><td>Payments received</td><td class="num">${money(inv.paid)}</td></tr>` : ""}
+        <tr class="pv-grand"><td>${st.key==="void"?"VOID":bd ? "REMAINING BALANCE" : "BALANCE DUE"}</td><td class="num">${money(st.key==="void"?0:inv.balance)}</td></tr>
         ${invoiceAmountDueNow(inv)>0 && invoiceAmountDueNow(inv)<inv.balance?`<tr class="pv-grand"><td>AMOUNT DUE NOW</td><td class="num">${money(invoiceAmountDueNow(inv))}</td></tr>`:""}
         ${st.key!=="void"?`<tr><td colspan="2" class="pv-muted">Payment status: ${escapeHtml((INVOICE_PAY_STATES.find(s=>s.key===invoicePayState(inv))||{}).label||"")}</td></tr>`:""}
       </table>
@@ -714,9 +887,18 @@ function buildInvoiceEmailSummary(inv){
     `Thank you for choosing ${companyName()}! Here is the invoice for your project${inv.address ? ` at ${inv.address}` : ""}.`,""];
   if(inv.clientMessage) lines.push(inv.clientMessage,"");
   lines.push(`Invoice #: ${inv.invoiceNumber} (${formatDate(inv.date)})`);
-  lines.push(`TOTAL: ${money(inv.total)} (all taxes included)`);
-  if(inv.paid>0 && inv.status!=="void") lines.push(`Paid: ${money(inv.paid)}`);
-  lines.push(`BALANCE DUE: ${money(inv.status==="void"?0:inv.balance)}${inv.dueDate && inv.balance>0 && inv.status!=="void" ? ` by ${formatDate(inv.dueDate)}` : ""}`);
+  const bd=invoiceBreakdown(inv);
+  if(bd){
+    lines.push(`Original estimate${inv.estimateNumber?` ${inv.estimateNumber}`:""}: ${money(bd.base)}`);
+    for(const c of bd.cos) lines.push(`${c.label} (${c.estimateNumber}): ${money(c.total)}${c.description?` - ${c.description}`:""}`);
+    lines.push(`Approved change orders: ${money(bd.approved)}`);
+    lines.push(`UPDATED TOTAL: ${money(inv.total)} (all taxes included)`);
+    if(inv.status!=="void") lines.push(`Payments received: ${money(inv.paid)}`);
+  }else{
+    lines.push(`TOTAL: ${money(inv.total)} (all taxes included)`);
+    if(inv.paid>0 && inv.status!=="void") lines.push(`Paid: ${money(inv.paid)}`);
+  }
+  lines.push(`${bd?"REMAINING BALANCE":"BALANCE DUE"}: ${money(inv.status==="void"?0:inv.balance)}${inv.dueDate && inv.balance>0 && inv.status!=="void" ? ` by ${formatDate(inv.dueDate)}` : ""}`);
   const due=invoiceAmountDueNow(inv);
   if(due>0 && due<inv.balance) lines.push(`AMOUNT DUE NOW: ${money(due)}`);
   if(inv.paymentTerms && inv.status!=="void") lines.push("",`Payment terms: ${inv.paymentTerms}`);

@@ -6,7 +6,10 @@
    It holds only the work added (normal categories) and the work removed (the Credit category,
    subtracted), so its total can be negative. It is sent, emailed and signed like an estimate.
    Accepted (or signed) change orders add to the contract: the CRM project's total is the
-   original estimate + its accepted change orders, and a new invoice for the job includes them.
+   original estimate + its accepted change orders. The job has ONE invoice (the estimate's): each
+   approved change order is added to it as its own group of lines, and the invoice follows the
+   change order (approved, edited, un-approved, deleted) — see "Change orders on the job's invoice"
+   in js/invoices.js. The change order itself stays a separate record for tracking.
    The CRM project stays linked to the original estimate. */
 
 const CHANGE_ORDER_SIGN_TEXT = `CHANGE ORDER APPROVAL
@@ -84,6 +87,15 @@ function projectForEstimate(est){
   const list=loadProjects();
   const ids=new Set(estimateOptions(est).map(e=>e.id));
   return list.find(p=>p.id===est.crmProjectId) || list.find(p=>p.estimateId && ids.has(p.estimateId)) || null;
+}
+
+// After a change order is saved, accepted, signed, un-approved or deleted: the CRM project's
+// total and the job's invoice follow it.
+function changeOrderChanged(co){
+  if(!co) return;
+  if(co.crmProjectId) refreshProjectContract(co.crmProjectId);
+  const parent=co.changeOrderOf ? getEstimate(co.changeOrderOf) : null;
+  if(parent && typeof syncChangeOrdersOnInvoice==="function") syncChangeOrdersOnInvoice(parent);
 }
 
 // After a change order is saved, accepted, signed or deleted: the project's total follows.
@@ -218,8 +230,11 @@ function renderBuilderContract(d){
 function projectEstimateHtml(p, est, canCreate){
   const s=contractSummary(est);
   const cos=s ? s.changeOrders : [];
+  const inv=typeof invoiceForChangeOrder==="function" ? invoiceForChangeOrder(est) : null;
+  const billed=c=>inv && changeOrderApproved(c) && inv.changeOrders.some(r=>r.id===c.id)
+    ? ` <span class="small">· on invoice ${escapeHtml(inv.invoiceNumber)}</span>` : "";
   const coRows=cos.map(c=>`<div class="pm-co-row"><span><b>${escapeHtml(changeOrderLabel(c))}</b> · ${escapeHtml(c.estimateNumber)} · ${money(c.customerTotal)}
-      <span class="status-badge status-${c.status}">${capitalize(c.status)}</span></span>
+      <span class="status-badge status-${c.status}">${capitalize(c.status)}</span>${billed(c)}</span>
       <button class="btn btn-light btn-sm" data-pm-action="open-co" data-id="${escapeHtml(c.id)}">Open</button></div>`).join("");
   return `<div><b>${escapeHtml(est.estimateNumber)}</b> · ${money(est.customerTotal)} · <span class="status-badge status-${est.status}">${capitalize(est.status)}</span></div>
     ${coRows ? `<div class="pm-cos">${coRows}</div>` : ""}
@@ -236,13 +251,36 @@ function changeOrdersCardLine(est){
   return `<div class="kcard-line">🔁 ${cos.length} change order${cos.length===1?"":"s"}${approved?` · ${approved} approved`:""}</div>`;
 }
 
-// Invoice lines for the approved change orders of an estimate ("Change Order 1 · Credit: …").
-function changeOrderInvoiceItems(est){
-  return changeOrdersFor(est).filter(changeOrderApproved).flatMap(c=>c.items.map(it=>({
-    ...it, id:uid("li"),
-    name:`${changeOrderLabel(c)} · ${it.category===CREDIT_CATEGORY?"Credit: ":""}${it.name}`,
+// The invoice lines of one change order ("Change Order 1 · Credit: …"). Each line keeps the
+// change order's id, so the invoice can show it as its own group and follow later changes.
+function changeOrderLinePrefix(co){ return `${changeOrderLabel(co)} · `; }
+function changeOrderInvoiceLines(co){
+  return co.items.map(it=>({
+    ...it, id:uid("li"), changeOrderId:co.id,
+    name:`${changeOrderLinePrefix(co)}${it.category===CREDIT_CATEGORY?"Credit: ":""}${it.name}`,
     categoryName:it.categoryName || categoryLabel(it.category)
-  })));
+  }));
+}
+
+// Invoice lines for the approved change orders of an estimate.
+function changeOrderInvoiceItems(est){
+  return changeOrdersFor(est).filter(changeOrderApproved).flatMap(changeOrderInvoiceLines);
+}
+
+// What the change order is about, for the client's invoice: its message to the client, else
+// a short list of the work added and removed.
+function changeOrderDescription(co){
+  if(!co) return "";
+  if(co.clientMessage && co.clientMessage.trim()) return co.clientMessage.trim();
+  const added=co.items.filter(it=>it.category!==CREDIT_CATEGORY).map(it=>it.name).filter(Boolean);
+  const removed=co.items.filter(it=>it.category===CREDIT_CATEGORY).map(it=>it.name).filter(Boolean);
+  return [added.length ? `Additional work: ${added.join(", ")}.` : "", removed.length ? `Work removed: ${removed.join(", ")}.` : ""].filter(Boolean).join(" ");
+}
+
+// When the change order was approved: the client's signature date, else today (it is being approved now).
+function changeOrderApprovedDate(co){
+  const s=latestSignature(co.signatures,"estimate");
+  return s && s.status==="signed" && s.signedAt ? String(s.signedAt).slice(0,10) : localISODate();
 }
 
 // A change order that the client signed is accepted.
@@ -252,5 +290,5 @@ function settleChangeOrder(est, signatures){
   if(!s || s.status!=="signed" || changeOrderApproved(est)) return;
   updateEstimate(est.id,{status:"accepted",updatedAt:nowISO()});
   if(BUILDER.id===est.id) BUILDER.status="accepted";
-  if(est.crmProjectId) refreshProjectContract(est.crmProjectId);
+  changeOrderChanged(getEstimate(est.id) || est);
 }
