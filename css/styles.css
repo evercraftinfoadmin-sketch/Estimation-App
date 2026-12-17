@@ -482,6 +482,11 @@ a.btn{text-decoration:none}
 .pm-co-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 8px;background:#fff7ed;border-radius:6px}
 .pm-contract{margin:6px 0}
 .pv-co-summary{margin-top:10px}
+.inv-items tr.inv-group td{background:#f8fafc;font-weight:700;font-size:13px;padding:6px 8px}
+.inv-items tr.inv-group-co td{background:#fff7ed;color:#9a3412}
+.inv-items tr.inv-group .small{font-weight:400}
+.inv-breakdown{margin:4px 0;padding:2px 8px;background:#fff7ed;border-radius:6px}
+.inv-breakdown .sum-sub{padding-left:12px;font-size:13px}
 
 /* Invoices made from an estimate */
 .inv-pay-state select{max-width:240px}
