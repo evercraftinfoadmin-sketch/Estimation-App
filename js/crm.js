@@ -21,6 +21,28 @@ const CRM_FOLDERS = [
 ];
 const CRM_FOLDER_KEYS = CRM_FOLDERS.map(f=>f.key);
 
+// Where a lead came from. A project can have several (e.g. a Google lead that is also a rework).
+// "B" (returning customer, 2+ projects with us) is also shown on its own when the customer has
+// 2+ projects in the CRM, without being ticked.
+const LEAD_SOURCES = [
+  {key:"G", label:"Google"},
+  {key:"Y", label:"Yelp"},
+  {key:"R", label:"Referral"},
+  {key:"T", label:"Thumbtack"},
+  {key:"A", label:"AI source"},
+  {key:"B", label:"2+ projects with us"},
+  {key:"Re", label:"Rework"}
+];
+const LEAD_SOURCE_KEYS = LEAD_SOURCES.map(s=>s.key);
+
+// Only present when the project has a source, so older projects keep exactly their shape.
+function leadSourcesField(v){
+  const set=new Set(Array.isArray(v) ? v.map(String) : []);
+  const list=LEAD_SOURCE_KEYS.filter(k=>set.has(k));
+  return list.length ? {leadSources:list} : {};
+}
+function leadSourceLabel(key){ return (LEAD_SOURCES.find(s=>s.key===key) || {}).label || key; }
+
 const PROSPECT_STATUSES = [
   {key:"quote_sent", label:"Quote sent"},
   {key:"quote_accepted", label:"Quote accepted"},
@@ -113,6 +135,7 @@ function normalizeProject(p){
     // so projects without financial data keep exactly the shape they had (no needless cloud upload).
     ...financeField(p.finance),
     ...completedAtField(p),
+    ...leadSourcesField(p.leadSources),
     createdAt:isoTime(p.createdAt) || nowISO(),
     updatedAt:isoTime(p.updatedAt) || isoTime(p.createdAt) || nowISO()
   };
@@ -199,6 +222,7 @@ function updateProject(id, changes){
   const p=list.find(x=>x.id===id);
   if(!p) return null;
   Object.assign(p,changes,{updatedAt:nowISO()});
+  if(Array.isArray(p.leadSources) && !p.leadSources.length) delete p.leadSources;
   return saveProjects(list) ? p : null;
 }
 
@@ -557,7 +581,7 @@ function renderCard(p){
   return `
     <article class="kcard ${p.stage==="followup"&&p.followUpCompleted?"kcard-done":""} ${p.canceled?"kcard-canceled":""}" data-id="${escapeHtml(p.id)}">
       <div class="kcard-top">
-        <div class="kcard-title">${escapeHtml(p.clientName || p.address || "Unnamed client")}</div>
+        <div class="kcard-title">${escapeHtml(p.clientName || p.address || "Unnamed client")}${leadSourceBadgesHtml(p)}</div>
         <button type="button" class="kcard-delete" data-action="delete" title="Delete" aria-label="Delete ${escapeHtml(p.clientName || p.address || "project")}">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>
         </button>
@@ -595,6 +619,31 @@ async function fillCrmPhotoCounts(){
   });
 }
 
+// The lead's sources: the ticked ones, plus "B" when the customer has 2+ projects in the CRM.
+function projectLeadSources(p){
+  const set=new Set(p.leadSources || []);
+  if((CRM_CLIENT_COUNTS[p.client_id] || 0)>1) set.add("B");
+  return LEAD_SOURCE_KEYS.filter(k=>set.has(k));
+}
+function leadSourceBadgesHtml(p){
+  const list=projectLeadSources(p);
+  if(!list.length) return "";
+  return ` <span class="lead-sources">${list.map(k=>`<span class="lead-src lead-src-${k.toLowerCase()}" title="${escapeHtml(leadSourceLabel(k))}">${escapeHtml(k)}</span>`).join("")}</span>`;
+}
+
+// The source filter above the board: all, one source, or leads with no source yet.
+function sourceFilterOptions(all, current){
+  const n=k=>all.filter(p=>k==="none" ? !projectLeadSources(p).length : projectLeadSources(p).includes(k)).length;
+  return `<option value="all">All sources</option>`
+    +LEAD_SOURCES.map(s=>`<option value="${s.key}"${s.key===current?" selected":""}>${s.key} · ${escapeHtml(s.label)} (${n(s.key)})</option>`).join("")
+    +`<option value="none"${current==="none"?" selected":""}>No source (${n("none")})</option>`;
+}
+function matchesSourceFilter(p, filter){
+  if(!filter || filter==="all") return true;
+  const list=projectLeadSources(p);
+  return filter==="none" ? !list.length : list.includes(filter);
+}
+
 // Projects per customer (client_id), for "👤 N projects of this customer" on the cards.
 let CRM_CLIENT_COUNTS = {};
 
@@ -623,11 +672,14 @@ function renderCrmBoard(){
   const addressFilter=$("crmAddressFilter").value;
   $("crmAddressFilter").innerHTML=addressFilterOptions(all,addressFilter);
   const folder=$("crmFolder").value || "";
+  const sourceFilter=$("crmSourceFilter").value || "all";
+  $("crmSourceFilter").innerHTML=sourceFilterOptions(all.filter(p=>folder==="all" || p.folder===folder),sourceFilter);
   $("crmFolder").innerHTML=CRM_FOLDERS.map(f=>`<option value="${f.key}"${f.key===folder?" selected":""}>${escapeHtml(f.label)} (${all.filter(p=>p.folder===f.key).length})</option>`).join("")+
     `<option value="all"${folder==="all"?" selected":""}>All leads (${all.length})</option>`;
   const projects=all
     .filter(p=>folder==="all" || p.folder===folder)
     .filter(p=>matchesAddressFilter(p,addressFilter))
+    .filter(p=>matchesSourceFilter(p,sourceFilter))
     .filter(p=>!query || [p.clientName,p.clientEmail,p.clientPhone,p.address,p.estimateNumber,p.projectName].some(v=>v.toLowerCase().includes(query)))
     .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
@@ -713,6 +765,7 @@ function openProjectModal(id, focusField, prefill){
   PROJECT_ADDRESS.setData(p);
   $("pmStage").value=p.stage;
   $("pmFolder").value=p.folder;
+  LEAD_SOURCE_KEYS.forEach(k=>{ $("pmSrc_"+k).checked=(p.leadSources || []).includes(k); });
   $("pmProspectStatus").value=p.prospectStatus;
   $("pmPaymentStatus").value=p.paymentStatus;
   PM_JOB_TOTAL=p.estimateTotal;
@@ -793,6 +846,7 @@ function saveProjectForm(){
     ...PROJECT_ADDRESS.getData(),
     stage:$("pmStage").value,
     folder:$("pmFolder").value,
+    leadSources:LEAD_SOURCE_KEYS.filter(k=>$("pmSrc_"+k).checked),
     prospectStatus:$("pmProspectStatus").value,
     paymentStatus:$("pmPaymentStatus").value,
     scheduledDate:$("pmScheduledDate").value,
