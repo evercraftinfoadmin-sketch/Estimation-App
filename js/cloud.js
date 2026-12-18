@@ -28,6 +28,15 @@ const CLOUD_SETTINGS_EVERY_MS = 5*60000;
 const CLOUD_META_KEY = storageKey("constructionEstimatorCloudMeta");
 const CLOUD_CONFLICTS_KEY = storageKey("constructionEstimatorCloudConflicts");
 const CLOUD_TOKEN_KEY = storageKey("base44_access_token");
+// Records deleted in this browser by the app (a person pressed Delete): {entity: {legacy id: time}}.
+// The sync deletes a shared record ONLY when it is listed here. A record that is merely missing from
+// this browser's storage (storage full, a failed save, another tab, old data) is never taken for a
+// delete: it is downloaded again. See cloudSyncList, step 3.
+const CLOUD_DELETES_KEY = storageKey("constructionEstimatorCloudDeletes");
+// One save that removes more records than this is not taken for a person's delete.
+const CLOUD_MAX_DELETES_PER_SAVE = 10;
+// One sync never deletes more shared records of one list than this; the rest waits and is reported.
+const CLOUD_MAX_DELETES_PER_SYNC = 20;
 
 const CLOUD_ADDRESS_FIELDS = ["address","addressStatus","addressStreetNumber","addressRoute","addressUnit","addressCity",
   "addressState","addressPostalCode","addressCountry","addressLatitude","addressLongitude","addressPlaceId","addressLastVerifiedAt"];
@@ -209,6 +218,34 @@ function saveCloudConflict(entity, localRecord, reason){
   cloudWriteLocal(CLOUD_CONFLICTS_KEY,list.slice(-200));
 }
 
+function cloudDeleteIntents(){
+  const d=readStore(CLOUD_DELETES_KEY,{});
+  return (d && typeof d==="object" && !Array.isArray(d)) ? d : {};
+}
+
+// Called for every app save of a synced list: the records it removes are the person's deletes.
+function cloudRecordDeleteIntents(entity, before, after){
+  if(!Array.isArray(before)) return;
+  const keep=new Set((Array.isArray(after) ? after : []).filter(r=>r && r.id).map(r=>String(r.id)));
+  const removed=before.filter(r=>r && r.id && !keep.has(String(r.id))).map(r=>String(r.id));
+  if(!removed.length) return;
+  if(removed.length>CLOUD_MAX_DELETES_PER_SAVE){
+    console.warn(`Cloud: a save removed ${removed.length} ${entity} records at once; not taken for deletes.`);
+    return;
+  }
+  const d=cloudDeleteIntents();
+  d[entity]=d[entity] || {};
+  for(const lid of removed) d[entity][lid]=nowISO();
+  try{ localStorage.setItem(CLOUD_DELETES_KEY,JSON.stringify(d)); }catch(e){}
+}
+
+function cloudForgetDeleteIntent(entity, lid){
+  const d=cloudDeleteIntents();
+  if(!d[entity] || !d[entity][lid]) return;
+  delete d[entity][lid];
+  try{ localStorage.setItem(CLOUD_DELETES_KEY,JSON.stringify(d)); }catch(e){}
+}
+
 // Writes made by the sync itself must not trigger another upload.
 // While a backup restore is under way (sync paused), a sync still in flight writes nothing here.
 let cloudWriteLocal = (key,value)=>CLOUD.suspended ? false : writeStore(key,value);
@@ -281,6 +318,9 @@ async function cloudSyncList(def, meta, opts){
   const api=CLOUD.client.entities[def.entity];
   const metaRecs=meta.records[def.entity]=meta.records[def.entity] || {};
   const unmigrated=meta.unmigrated[def.entity]=meta.unmigrated[def.entity] || {};
+  // Bookkeeping as it was: put back if this browser cannot save the list (storage full), so records
+  // that never reached this browser are not counted as synced here (and later taken for deletes).
+  const metaAtStart=JSON.parse(JSON.stringify(metaRecs));
   const uploadLocal=!!(opts && opts.uploadLocal);
   const remote=await cloudListAll(def.entity);
   let local=readStore(def.key,[]);
@@ -414,28 +454,44 @@ async function cloudSyncList(def, meta, opts){
       }
     }
 
-    // 3. Deleted in this browser
+    // 3. Missing in this browser. Deleted in the cloud ONLY when a person deleted it here
+    // (cloudRecordDeleteIntents); otherwise it is downloaded again. Never more than
+    // CLOUD_MAX_DELETES_PER_SYNC in one sync.
+    const intents=cloudDeleteIntents()[def.entity] || {};
+    let deletedNow=0, held=0;
     for(const lid of Object.keys(metaRecs)){
       if(localById.has(lid)) continue;
       const m=metaRecs[lid];
-      if(cloudIsAdmin()){
-        const current=await api.get(m.rid);
-        if(current && !current.deletedAt && (Number(current.version) || 1)===m.version){
-          try{
-            await api.update(m.rid,{deletedAt:nowISO(), version:m.version+1}); // soft delete, restorable
-            delete metaRecs[lid];
-          }catch(err){ if(cloudFatalError(err)) throw err; cloudRecordFailure(def.entity,lid,"delete: "+cloudErrorMessage(err)); }
-        }else if(current && !current.deletedAt){
-          localById.set(lid,cloudToLocal(current,def.fields)); // changed meanwhile: bring it back
-          metaRecs[lid]={rid:current.id, version:Number(current.version) || 1, hash:cloudRecordHash(def,cloudToLocal(current,def.fields))};
-          changed=true;
-        }else delete metaRecs[lid];
-      }else{
-        const r=remoteByLid.get(lid);
-        if(r){ localById.set(lid,cloudToLocal(r,def.fields)); changed=true; }
-        showToast("Only an admin can delete shared records: the record was restored.");
+      const r=remoteByLid.get(lid);
+      if(!intents[lid]){
+        // Not deleted by a person here: bring it back from the cloud.
+        if(r && !r.deletedAt){ localById.set(lid,cloudToLocal(r,def.fields)); changed=true; }
+        else delete metaRecs[lid];
+        continue;
       }
+      if(!cloudIsAdmin()){
+        if(r){ localById.set(lid,cloudToLocal(r,def.fields)); changed=true; }
+        cloudForgetDeleteIntent(def.entity,lid);
+        showToast("Only an admin can delete shared records: the record was restored.");
+        continue;
+      }
+      if(deletedNow>=CLOUD_MAX_DELETES_PER_SYNC){ held++; continue; }
+      const current=await api.get(m.rid);
+      if(current && !current.deletedAt && (Number(current.version) || 1)===m.version){
+        try{
+          await api.update(m.rid,{deletedAt:nowISO(), version:m.version+1}); // soft delete, restorable
+          delete metaRecs[lid];
+          cloudForgetDeleteIntent(def.entity,lid);
+          deletedNow++;
+        }catch(err){ if(cloudFatalError(err)) throw err; cloudRecordFailure(def.entity,lid,"delete: "+cloudErrorMessage(err)); }
+      }else if(current && !current.deletedAt){
+        localById.set(lid,cloudToLocal(current,def.fields)); // changed meanwhile: bring it back
+        metaRecs[lid]={rid:current.id, version:Number(current.version) || 1, hash:cloudRecordHash(def,cloudToLocal(current,def.fields))};
+        cloudForgetDeleteIntent(def.entity,lid);
+        changed=true;
+      }else{ delete metaRecs[lid]; cloudForgetDeleteIntent(def.entity,lid); }
     }
+    if(held) cloudRecordFailure(def.entity,"",`${held} ${def.entity} deletes wait for the next sync (at most ${CLOUD_MAX_DELETES_PER_SYNC} at a time)`);
   }finally{
     if(changed && !CLOUD.suspended){
       // Merge with what is saved now: records created, edited or deleted here during the sync
@@ -449,7 +505,13 @@ async function cloudSyncList(def, meta, opts){
       for(const lid of readAtStart.keys()){
         if(!nowById.has(lid)){ localById.delete(lid); CLOUD.again=true; }
       }
-      cloudWriteLocal(def.key,[...localById.values()]);
+      if(!cloudWriteLocal(def.key,[...localById.values()]) && !CLOUD.suspended){
+        // Not saved in this browser: forget what this sync counted as synced, so the next sync
+        // downloads it again instead of taking it for records deleted here.
+        for(const k of Object.keys(metaRecs)) delete metaRecs[k];
+        Object.assign(metaRecs,metaAtStart);
+        cloudRecordFailure(def.entity,"","could not save in this browser (storage full?)");
+      }
     }
   }
   return {changed, conflicts, unmigrated:Object.keys(unmigrated).length};
@@ -995,8 +1057,12 @@ async function startCloudSession(){
   const syncedKeys=new Set([...CLOUD_LISTS.map(d=>d.key),STORAGE_KEYS.settings,STORAGE_KEYS.activity]);
   const appWriteStore=writeStore;
   cloudWriteLocal=(key,value)=>CLOUD.suspended ? false : appWriteStore(key,value);
+  const entityOfKey=new Map(CLOUD_LISTS.map(d=>[d.key,d.entity]));
   writeStore=function(key,value){
+    const entity=entityOfKey.get(key);
+    const before=entity ? readStore(key,null) : null;
     const ok=appWriteStore(key,value);
+    if(ok && entity) cloudRecordDeleteIntents(entity,before,value);
     if(ok && syncedKeys.has(key)){
       if(key===STORAGE_KEYS.settings || key===STORAGE_KEYS.estimates) CLOUD.settingsDirty=true;
       scheduleCloudSync();
