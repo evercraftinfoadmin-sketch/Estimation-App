@@ -284,6 +284,33 @@ const remote=(e,lid)=>table(e).find(r=>r.legacy_id===lid);
   await sync(A);
   ok(!(await store(A,'constructionEstimatorCRM')).some(p=>p.id==='crm-local-1'),'A: deleted project removed after sync');
 
+  // 10b. records that merely vanish from an admin's browser (storage lost, failed save, another tab)
+  // are NOT deleted for everyone: they come back from the cloud
+  {
+    const live=()=>table('CrmProject').filter(r=>!r.deletedAt).map(r=>r.legacy_id).sort();
+    for(let i=0;i<11;i++) serve('a@test','CrmProject','create',[{legacy_id:'crm-bulk-'+i,clientName:'Bulk '+i,stage:'lead',version:1}]);
+    await sync(ADM);
+    const before=live();
+    await ADM.evaluate(()=>localStorage.setItem(storageKey('constructionEstimatorCRM'),'[]')); // gone without a delete
+    await sync(ADM);
+    ok(JSON.stringify(live())===JSON.stringify(before),'10b: projects missing from a browser are not deleted in the cloud');
+    ok((await store(ADM,'constructionEstimatorCRM')).length===before.length,'10b: and they are downloaded again');
+    // one save that drops every record at once is not taken for a person's delete
+    await ADM.evaluate(()=>saveProjects([]));
+    await sync(ADM);
+    ok(JSON.stringify(live())===JSON.stringify(before),'10b: a save that removes many records at once deletes nothing in the cloud');
+    ok((await store(ADM,'constructionEstimatorCRM')).length===before.length,'10b: and they are back in the browser');
+    // a list that cannot be saved in the browser (storage full) is not counted as synced
+    const made=serve('a@test','CrmProject','create',[{legacy_id:'crm-new-remote',clientName:'Arrived while full',stage:'lead',version:1}]);
+    await ADM.evaluate(()=>{ const k=storageKey('constructionEstimatorCRM'), set=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(key,v){ if(key===k){ Storage.prototype.setItem=set; throw new Error('QuotaExceededError'); } return set.call(this,key,v); }; window.alert=()=>{}; });
+    await sync(ADM);
+    await sync(ADM);
+    ok(!remote('CrmProject','crm-new-remote').deletedAt,'10b: a record the browser could not save is not deleted on the next sync');
+    ok((await store(ADM,'constructionEstimatorCRM')).some(p=>p.id==='crm-new-remote'),'10b: it arrives once the browser can save again');
+    ok(made && made.id,'10b: test record created');
+  }
+
   // 11. settings: member changes are not shared, admin changes are
   await B.evaluate(()=>{ SETTINGS.companyName='Member edit'; persistSettings(); });
   await B.waitForTimeout(1700); await B.evaluate(()=>CLOUD.running); await sync(B);
