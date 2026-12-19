@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evercraft Gift Card</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Great+Vibes&family=Montserrat:wght@500;800&display=swap" rel="stylesheet">
+<style>
+  /* Palette: Analogous Purple */
+  :root{--plum:#3D1E33;--wine:#5C2A6A;--mauve:#8D5C6E;--rose:#D9B0B5;--pink:#F0E0EA;}
+  @page{size:1050px 600px;margin:0}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-variant-numeric:lining-nums;font-family:'Cormorant Garamond',serif;}
+  .card{width:1050px;height:600px;position:relative;overflow:hidden;page-break-after:always}
+  /* FRONT */
+  .front{background:var(--plum);color:var(--pink)}
+  .front .frame{position:absolute;inset:20px;border:1.5px solid var(--mauve)}
+  .brand{position:absolute;top:58px;width:100%;text-align:center}
+  .brand .n{font-size:40px;letter-spacing:22px;color:var(--rose);font-weight:500;padding-left:22px}
+  .brand .s{font-size:16px;letter-spacing:9px;color:var(--pink);margin-top:6px;font-weight:600;padding-left:9px}
+  .script{font-family:'Great Vibes',cursive;position:absolute;left:80px;line-height:1}
+  .happy{top:200px;font-size:122px;color:var(--pink)}
+  .hol{top:300px;left:120px;font-size:122px;color:var(--rose)}
+  .badge{position:absolute;right:85px;top:185px;width:300px;height:300px;border-radius:50%;border:2px solid var(--rose);display:flex;align-items:center;justify-content:center}
+  .badge .in{width:274px;height:274px;border-radius:50%;background:var(--wine);display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--pink)}
+  .badge .g{font-size:19px;letter-spacing:7px;font-weight:600;color:var(--rose);padding-left:7px}
+  .badge .a{font-size:88px;font-weight:700;font-variant-numeric:lining-nums;line-height:1;margin-top:8px}
+  .flake{position:absolute;width:44px;height:44px;color:var(--rose);opacity:.9}
+  /* BACK */
+  .back{background:#fff;display:flex}
+  .left{width:63%;background:var(--pink);padding:48px 58px;color:var(--plum);position:relative}
+  .line{display:flex;align-items:flex-end;font-size:26px;margin-bottom:22px;font-weight:500}
+  .line span{flex:1;border-bottom:1.5px solid var(--plum);margin-left:12px;height:24px}
+  .merry{font-family:'Great Vibes',cursive;font-size:58px;color:var(--wine);margin-top:44px;line-height:1}
+  .msg{font-size:21px;line-height:1.55;margin-top:12px;max-width:500px;color:var(--plum)}
+  .sign{font-family:'Great Vibes',cursive;font-size:68px;color:var(--wine);position:absolute;bottom:60px;left:58px}
+  .right{flex:1;padding:30px 34px 0;color:var(--plum);display:flex;flex-direction:column}
+  .logo{text-align:center}
+  .logo .w{font-family:Montserrat,sans-serif;font-weight:800;font-size:44px;color:var(--plum);letter-spacing:-1px;line-height:1;margin-top:-4px}
+  .logo .h{font-family:Montserrat,sans-serif;font-weight:500;font-size:10.5px;letter-spacing:4px;color:var(--plum);margin-top:6px;padding-left:4px}
+  .logo .u{height:3px;background:var(--wine);width:78%;margin:7px auto 0}
+  .rule{height:2px;background:var(--mauve);margin:16px 0}
+  .svc{font-size:17.5px;line-height:1.5;font-weight:500}
+  .contact{font-size:17px;line-height:1.45}
+  .phone{font-size:21px;font-weight:700;letter-spacing:.5px;font-variant-numeric:lining-nums;color:var(--wine)}
+  .sites{margin-top:4px;text-align:center;font-weight:600}
+  .sites .amp{display:block;font-family:'Great Vibes',cursive;font-size:30px;color:var(--mauve);line-height:.9;font-weight:400}
+  .email{margin-top:8px;text-align:center}
+  .email b{font-variant:small-caps;letter-spacing:1.5px;color:var(--mauve);font-weight:700}
+  .phone{text-align:center}
+  .foot{position:absolute;left:0;right:0;bottom:0;height:42px;background:var(--plum);color:var(--rose);font-size:17px;letter-spacing:1px;display:flex;align-items:center;justify-content:center}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="flake" viewBox="-50 -50 100 100"><g stroke="currentColor" stroke-width="3.5" stroke-linecap="round" fill="none">
+    <g id="arm"><line x1="0" y1="0" x2="0" y2="-44"/><polyline points="-10,-36 0,-26 10,-36"/><polyline points="-8,-46 0,-38 8,-46"/></g>
+    <use href="#arm" transform="rotate(60)"/><use href="#arm" transform="rotate(120)"/><use href="#arm" transform="rotate(180)"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)"/></g></symbol>
+</svg>
+
+<section class="card front">
+  <div class="frame"></div>
+  <svg class="flake" style="left:55px;top:50px"><use href="#flake"/></svg>
+  <svg class="flake" style="right:55px;top:50px"><use href="#flake"/></svg>
+  <svg class="flake" style="left:62px;bottom:62px;width:32px;height:32px"><use href="#flake"/></svg>
+  <svg class="flake" style="left:590px;bottom:58px;width:40px;height:40px"><use href="#flake"/></svg>
+  <svg class="flake" style="right:62px;bottom:62px;width:36px;height:36px"><use href="#flake"/></svg>
+  <div class="brand"><div class="n">EVERCRAFT</div><div class="s">HOME IMPROVEMENT</div></div>
+  <div class="script happy">Happy</div>
+  <div class="script hol">Holidays</div>
+  <div class="badge"><div class="in"><div class="g">GIFT CARD</div><div class="a">$100</div></div></div>
+</section>
+
+<section class="card back">
+  <div class="left">
+    <div class="line">To:<span></span></div>
+    <div class="line">From:<span></span></div>
+    <div class="merry">Merry Christmas!</div>
+    <p class="msg">I couldn't decide, so this one's on you. Treat yourself to something you love for your home. Wishing you a warm and happy New Year!</p>
+    <div class="sign">Oleh Tytarenko</div>
+  </div>
+  <div class="right">
+    <div class="logo">
+      <svg width="200" height="62" viewBox="0 0 200 62"><polyline points="18,56 100,6 182,56" fill="none" stroke="#5C2A6A" stroke-width="9" stroke-linejoin="miter"/>
+        <g fill="#5C2A6A"><rect x="88" y="26" width="10" height="10"/><rect x="102" y="26" width="10" height="10"/><rect x="88" y="40" width="10" height="10"/><rect x="102" y="40" width="10" height="10"/></g></svg>
+      <div class="w">EverCraft</div>
+      <div class="h">HOME IMPROVEMENT</div>
+      <div class="u"></div>
+    </div>
+    <div class="rule"></div>
+    <div class="svc">Painting (Interior &amp; Exterior)<br>Stucco Repair<br>Drywall &amp; Finishing<br>Remodeling Services<br>Water &amp; Mold Remediation</div>
+    <div class="rule"></div>
+    <div class="contact">
+      <div class="phone">747 800 6786</div>
+      <div class="sites">evercraft.pro<span class="amp">&amp;</span>evercraft-home-improvement.com</div>
+      <div class="email"><b>email:</b> evercraft.pro@gmail.com</div>
+    </div>
+  </div>
+  <div class="foot">Valid on projects $1,000+ &nbsp;|&nbsp; One-time use &nbsp;|&nbsp; Los Angeles County &nbsp;|&nbsp; Thank you for choosing Evercraft</div>
+</section>
+</body>
+</html>
