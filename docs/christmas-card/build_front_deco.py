@@ -89,14 +89,14 @@ for _ in range(18):
     add(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{random.choice([1.2,1.6,2])}" fill="#c9a3bb" opacity="{random.uniform(.35,.6):.2f}"/>')
 
 # garland along the bottom of the info panel
-add(twig((860, 770), (960, 712), (1060, 718), (1160, 744), .95))
-add(twig((1420, 770), (1320, 712), (1220, 718), (1120, 744), .95))
-add(twig((880, 720), (930, 690), (980, 685), (1030, 695), .55))
-add(twig((1400, 720), (1350, 690), (1300, 685), (1250, 695), .55))
-lights((885, 692), (1000, 760), (1280, 760), (1395, 692), 12, glow=True)
-ornament(1012, 722, 12, "fPink")
-ornament(1140, 718, 15, "fPlum")
-ornament(1268, 722, 12, "fCream")
+add(twig((860, 775), (960, 722), (1060, 728), (1160, 752), .95))
+add(twig((1420, 775), (1320, 722), (1220, 728), (1120, 752), .95))
+add(twig((880, 735), (930, 708), (980, 704), (1030, 714), .55))
+add(twig((1400, 735), (1350, 708), (1300, 704), (1250, 714), .55))
+lights((885, 708), (1000, 770), (1280, 770), (1395, 708), 12, glow=True)
+ornament(1012, 734, 11, "fPink")
+ornament(1140, 730, 13, "fPlum")
+ornament(1268, 734, 11, "fCream")
 
 deco = ('<!--DECO-->\n<svg class="deco" viewBox="0 0 1400 744" aria-hidden="true">\n'
         + "\n".join(p for p in P if p) + '\n</svg>\n<!--/DECO-->')

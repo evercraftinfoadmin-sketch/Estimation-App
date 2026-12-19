@@ -221,14 +221,14 @@ html = f'''<!DOCTYPE html>
   svg{{position:absolute;inset:0}}
   .frame{{position:absolute;inset:22px;border:1px solid rgba(241,223,189,.28);pointer-events:none}}
   .center{{position:absolute;left:0;right:0;top:268px;text-align:center;color:#fbf2ea}}
-  .kicker{{font-family:'Montserrat',sans-serif;font-weight:500;font-size:15px;letter-spacing:.55em;color:#e8c9d9;padding-left:.55em}}
+  .kicker{{font-family:'Cormorant Garamond',serif;font-weight:600;font-size:19px;letter-spacing:.55em;color:#e8c9d9;padding-left:.55em}}
   .orn{{display:flex;align-items:center;justify-content:center;gap:16px;color:#f1dfbd;margin:14px 0 4px}}
   .orn i{{display:block;width:90px;height:1px;background:linear-gradient(90deg,transparent,#f1dfbd)}}
   .orn i:last-child{{transform:scaleX(-1)}}
   h1{{font-family:'Great Vibes',cursive;font-weight:400;font-size:150px;line-height:1.05;color:#fff7f0;
      text-shadow:0 0 28px rgba(255,214,150,.22),0 4px 18px rgba(20,6,15,.5)}}
   .sub{{font-family:'Cormorant Garamond',serif;font-style:italic;font-size:36px;color:#f3dbe7;margin-top:2px;letter-spacing:.02em}}
-  .year{{font-family:'Montserrat',sans-serif;font-size:13px;letter-spacing:.6em;color:#d8b9cb;margin-top:18px;padding-left:.6em}}
+  .year{{font-family:'Cormorant Garamond',serif;font-weight:600;font-size:18px;letter-spacing:.6em;color:#d8b9cb;margin-top:18px;padding-left:.6em}}
 </style>
 </head>
 <body>
