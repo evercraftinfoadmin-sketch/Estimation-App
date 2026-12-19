@@ -105,7 +105,8 @@ for _ in range(14):
         '<path d="M0-10V10M-8.7-5 8.7 5M-8.7 5 8.7-5M0-10l-3-3M0-10l3-3M0 10l-3 3M0 10l3 3"/></g>')
 
 # ---------------- hanging ornaments (behind branches) ----------------
-ORN = [(165, 205, 26, "oPink"), (300, 150, 20, "oCream"), (420, 120, 17, "oPlum"),
+ORN = [(60, 318, 18, "oCream"), (1340, 318, 18, "oPink"), (230, 280, 14, "oPlum"), (1170, 280, 14, "oCream"),
+       (165, 205, 26, "oPink"), (300, 150, 20, "oCream"), (420, 120, 17, "oPlum"),
        (1235, 205, 26, "oPlum"), (1100, 150, 20, "oPink"), (980, 120, 17, "oCream")]
 for x, y, r, g in ORN:
     add(f'<line x1="{x}" y1="0" x2="{x}" y2="{y-r-8}" stroke="#d9c3a5" stroke-width="1" opacity=".75"/>')
@@ -140,6 +141,23 @@ def lights(p0, p1, p2, p3, n):
 
 lights((-20, 70), (220, 190), (480, 205), (700, 118), 11)
 lights((700, 118), (920, 205), (1180, 190), (1420, 70), 11)
+
+
+# ---------------- distant snowy forest (fills the sides, adds depth) ----------------
+def far_tree(cx, base, h, col, snow_op):
+    w = h*.42
+    add(f'<path d="M{cx:.1f} {base-h:.1f} L{cx+w/2:.1f} {base:.1f} L{cx-w/2:.1f} {base:.1f}Z" fill="{col}"/>')
+    add(f'<path d="M{cx:.1f} {base-h:.1f} L{cx+w*.13:.1f} {base-h*.7:.1f} L{cx:.1f} {base-h*.74:.1f} L{cx-w*.13:.1f} {base-h*.7:.1f}Z" fill="#fff" opacity="{snow_op}"/>')
+
+for layer, (col, op, hmin, hmax, base) in enumerate([("#4f2850", .35, 70, 230, 690), ("#5e3060", .5, 45, 160, 700)]):
+    x = -20
+    while x < W + 20:
+        edge = min(x, W - x)                       # distance to nearest side
+        k = max(0.0, 1 - edge/520)                 # taller near the sides
+        h = hmin*.6 + (hmax - hmin*.6)*k**1.4 + random.uniform(-12, 12)
+        if h > 30:
+            far_tree(x, base + random.uniform(-4, 4), h, col, op)
+        x += random.uniform(16, 30) if layer == 0 else random.uniform(22, 40)
 
 # ---------------- ground ----------------
 add(f'<path d="M0 690 C220 650 420 672 700 668 C980 664 1180 648 1400 686 V800 H0Z" fill="#e9d6e1" opacity=".25"/>')
@@ -202,6 +220,65 @@ add(gift(1160, 722, 64, 52, "#5b2a68", "#f1dfbd"))
 add(gift(1104, 718, 46, 38, "#f1dfe9", "#7a3d86"))
 add(gift(1286, 728, 54, 34, "#efe3cf", "#7a3d86"))
 
+
+# ---------------- cozy home at the centre ----------------
+def cozy_house(cx, base):
+    s = []
+    s.append(f'<ellipse cx="{cx}" cy="{base+4}" rx="190" ry="26" fill="url(#glow)" opacity=".55"/>')
+    # chimney + smoke
+    s.append(f'<rect x="{cx+38}" y="{base-150}" width="18" height="40" fill="#4a2448"/>')
+    s.append(f'<rect x="{cx+35}" y="{base-154}" width="24" height="8" rx="3" fill="#fffaf5"/>')
+    s.append(f'<path d="M{cx+47} {base-160} c-8-10 10-14 4-24" stroke="#f3dbe7" stroke-width="4" fill="none" stroke-linecap="round" opacity=".22"/>')
+    # body
+    s.append(f'<g filter="url(#shadow)"><rect x="{cx-78}" y="{base-92}" width="156" height="92" fill="#f4ead9"/></g>')
+    s.append(f'<rect x="{cx-78}" y="{base-92}" width="156" height="10" fill="#e3d3bd"/>')
+    # roof
+    s.append(f'<path d="M{cx-98} {base-86} L{cx} {base-162} L{cx+98} {base-86}Z" fill="#5b2a68"/>')
+    s.append(f'<path d="M{cx-104} {base-82} L{cx} {base-166} L{cx+104} {base-82} Q{cx+92} {base-74} {cx+80} {base-84} Q{cx+60} {base-74} {cx+42} {base-90} L{cx} {base-128} L{cx-42} {base-90} Q{cx-60} {base-74} {cx-80} {base-84} Q{cx-92} {base-74} {cx-104} {base-82}Z" fill="#fffaf5"/>')
+    # attic window (4 panes like the logo)
+    s.append(f'<circle cx="{cx}" cy="{base-112}" r="18" fill="url(#glow)"/>')
+    s.append(f'<rect x="{cx-9}" y="{base-121}" width="18" height="18" fill="#ffd98f"/><path d="M{cx} {base-121}V{base-103}M{cx-9} {base-112}H{cx+9}" stroke="#5b2a68" stroke-width="2.5"/>')
+    # windows
+    for wx in (cx-58, cx+28):
+        s.append(f'<circle cx="{wx+15}" cy="{base-50}" r="34" fill="url(#glow)" opacity=".9"/>')
+        s.append(f'<rect x="{wx}" y="{base-66}" width="30" height="32" fill="#ffd98f" stroke="#5b2a68" stroke-width="3"/>')
+        s.append(f'<path d="M{wx+15} {base-66}V{base-34}M{wx} {base-50}H{wx+30}" stroke="#5b2a68" stroke-width="2"/>')
+        s.append(f'<rect x="{wx-4}" y="{base-36}" width="38" height="6" rx="2" fill="#fffaf5"/>')
+    # door with wreath
+    s.append(f'<path d="M{cx-14} {base} V{base-46} Q{cx} {base-58} {cx+14} {base-46} V{base}Z" fill="#5b2a68"/>')
+    s.append(f'<circle cx="{cx}" cy="{base-38}" r="7" fill="none" stroke="#4b6a5b" stroke-width="4"/>')
+    s.append(f'<path d="M{cx-3} {base-32} l3 3 l3-3" stroke="#e8c6d6" stroke-width="2" fill="none"/>')
+    s.append(f'<circle cx="{cx+8}" cy="{base-22}" r="1.6" fill="#f1dfbd"/>')
+    # porch lamps
+    for lx in (cx-24, cx+24):
+        s.append(f'<circle cx="{lx}" cy="{base-48}" r="12" fill="url(#glow)"/><rect x="{lx-2.5}" y="{base-52}" width="5" height="7" rx="1" fill="#ffe6b5"/>')
+    # string of tiny lights under the roof edge
+    for i in range(13):
+        t = i/12
+        x = cx-92 + 184*t
+        y = base-82 + 6*math.sin(t*math.pi*4)**2
+        s.append(f'<circle cx="{x:.1f}" cy="{y+3:.1f}" r="6" fill="url(#glow)"/><circle cx="{x:.1f}" cy="{y+3:.1f}" r="1.8" fill="#fff1d2"/>')
+    return "\n".join(s)
+
+def lantern(x, base, s=1.0):
+    return (f'<g transform="translate({x} {base}) scale({s})">'
+            f'<circle cx="0" cy="-22" r="22" fill="url(#glow)"/>'
+            f'<rect x="-9" y="-36" width="18" height="30" rx="2" fill="#ffe2a8" stroke="#3e1f3a" stroke-width="2.5"/>'
+            f'<path d="M0-36V-6M-9-21H9" stroke="#3e1f3a" stroke-width="1.4"/>'
+            f'<path d="M-12-36 L0-46 L12-36Z" fill="#3e1f3a"/><path d="M-12-37 L0-47 L12-37" stroke="#fffaf5" stroke-width="2" fill="none"/>'
+            f'<circle cx="0" cy="-50" r="3.5" fill="none" stroke="#3e1f3a" stroke-width="1.5"/>'
+            f'<rect x="-11" y="-6" width="22" height="5" fill="#3e1f3a"/></g>')
+
+add(cozy_house(700, 704))
+add(tree(560, 712, 92, 58, "#a57198", lightsOn=True))
+add(tree(840, 712, 92, 58, "#e5c3d5", lightsOn=True))
+add(tree(500, 716, 64, 42, "#f4ead9"))
+add(tree(900, 716, 64, 42, "#7b4679"))
+add(lantern(612, 734, .9))
+add(lantern(788, 734, .9))
+add(gift(630, 742, 30, 22, "#f1dfe9", "#7a3d86"))
+add(gift(742, 742, 26, 20, "#5b2a68", "#f1dfbd"))
+
 # snow drifts in front
 add('<path d="M0 760 C160 735 330 748 470 742 C560 738 620 752 700 750 C780 752 840 738 930 742 C1070 748 1240 735 1400 760 V800 H0Z" fill="#fffaf5"/>')
 
@@ -220,7 +297,7 @@ html = f'''<!DOCTYPE html>
   .card{{position:relative;width:1400px;height:800px;overflow:hidden}}
   svg{{position:absolute;inset:0}}
   .frame{{position:absolute;inset:22px;border:1px solid rgba(241,223,189,.28);pointer-events:none}}
-  .center{{position:absolute;left:0;right:0;top:268px;text-align:center;color:#fbf2ea}}
+  .center{{position:absolute;left:0;right:0;top:236px;text-align:center;color:#fbf2ea}}
   .kicker{{font-family:'Cormorant Garamond',serif;font-weight:600;font-size:19px;letter-spacing:.55em;color:#e8c9d9;padding-left:.55em}}
   .orn{{display:flex;align-items:center;justify-content:center;gap:16px;color:#f1dfbd;margin:14px 0 4px}}
   .orn i{{display:block;width:90px;height:1px;background:linear-gradient(90deg,transparent,#f1dfbd)}}
