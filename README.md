@@ -45,6 +45,13 @@ copied by name are linked to them when opened, never duplicated.
 The CRM project stays linked to the original estimate. Duplicate on a change order makes the next
 change order of the same job.
 
+**📅 Month of a project**: every CRM card has a **📅 Month** menu (also in the project window,
+under Pipeline). Choose the month the project counts in (November 2026, December 2026, …); the
+board's **All months** filter shows one month's projects. On **💰 Financials → By month** a project
+with a month counts its revenue, costs and profit in that month, whatever its stage; a completed
+project without a month counts in the month it was completed. Under the table, **Projects by
+month** lists each month's projects with their total.
+
 **Invoices**: one invoice per signed estimate (contract). On the Estimate page, **🧾 Make Invoice**
 makes an invoice from that estimate once the client signed it (or it is marked Accepted); after
 that the button is **View Invoice**. The same button is on Saved Estimates, the CRM project window

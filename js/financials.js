@@ -112,7 +112,7 @@ function renderFinancialsPage(){
     : r.overBudget<0 ? `<span class="fin-badge fin-save">Under ${money(-r.overBudget)}</span>` : `<span class="fin-badge fin-even">On plan</span>`;
   const rows=list.map(({p,s,...r})=>`<tr data-fin-project="${escapeHtml(p.id)}" class="fin-page-row${r.done?"":" fin-page-open"}">
       <td data-label="Project"><b>${escapeHtml(p.clientName || p.address || "Unnamed client")}</b>${p.projectName ? `<div>📁 ${escapeHtml(p.projectName)}</div>` : ""}${p.address && p.clientName ? `<div class="small">${escapeHtml(p.address)}</div>` : ""}${p.estimateNumber ? `<div class="small">${escapeHtml(p.estimateNumber)}</div>` : ""}</td>
-      <td data-label="Stage">${escapeHtml(stageLabel(p.stage))}${p.canceled ? ` <span class="fin-badge fin-over">Canceled</span>` : ""}${r.done ? `<div><span class="fin-badge fin-save">In profit</span></div>` : `<div><span class="fin-badge fin-even">In progress · not in profit</span></div>`}</td>
+      <td data-label="Stage">${escapeHtml(stageLabel(p.stage))}${p.workMonth ? `<div class="small">📅 ${escapeHtml(workMonthLabel(p.workMonth))}</div>` : ""}${p.canceled ? ` <span class="fin-badge fin-over">Canceled</span>` : ""}${r.done ? `<div><span class="fin-badge fin-save">In profit</span></div>` : `<div><span class="fin-badge fin-even">In progress · not in profit</span></div>`}</td>
       <td data-label="Revenue" class="num">${money(s.totalRevenue)}</td>
       <td data-label="Costs" class="num">${money(s.totalCosts)}</td>
       <td data-label="Net profit" class="num ${s.netProfit<0 ? "fin-bad" : "fin-good"}"><b>${money(s.netProfit)}</b></td>
@@ -147,10 +147,10 @@ function renderFinancialsPage(){
 
 function exportFinancialsCsv(){
   const list=financialsFiltered(FIN_PAGE_ROWS.length ? FIN_PAGE_ROWS : financialsRows());
-  const head=["Client","Address","Estimate #","Stage","Original contract","Approved additional work","Total revenue","Materials","Labor",
+  const head=["Client","Address","Estimate #","Stage","Month","Original contract","Approved additional work","Total revenue","Materials","Labor",
     "Basic expenses","Unexpected expenses","Rework","Total costs","Net profit","Margin %","Invoiced","Collected","Client owes","Unpaid payroll","Planned costs","Counted in profit"];
   const cell=v=>{ const t=String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g,'""')}"` : t; };
-  const lines=[head.map(cell).join(",")].concat(list.map(({p,s,done})=>[p.clientName,p.address,p.estimateNumber,stageLabel(p.stage),
+  const lines=[head.map(cell).join(",")].concat(list.map(({p,s,done})=>[p.clientName,p.address,p.estimateNumber,stageLabel(p.stage),p.workMonth || "",
     s.originalContract,s.approvedAdditional,s.totalRevenue,s.costs.materials,s.costs.labor,s.costs.basic,s.costs.unexpected,s.costs.rework,
     s.totalCosts,s.netProfit,s.margin===null ? "" : s.margin,s.invoiced,s.collected,s.clientBalance,s.unpaidPayroll,s.hasPlan ? s.plannedCosts : "",done ? "Yes (completed)" : "No (in progress)"].map(cell).join(",")));
   const blob=new Blob(["﻿"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
@@ -184,8 +184,10 @@ function wireFinancialsPage(){
      Invoiced         invoices dated that month (void invoices never count)
      Collected        client payments received that month (invoice payments, deposits, additional work)
      Costs incurred   materials, labor, basic / unexpected expenses and rework dated that month
-     Completed jobs   projects finished that month, with their revenue, costs and profit
-                      (profit counts completed projects only, as on the project view)
+     Jobs             projects of that month, with their revenue, costs and profit: a project whose
+                      month was chosen in the CRM (card or project window) counts in that month,
+                      whatever its stage; otherwise a completed project counts in the month it was
+                      completed (profit counts completed projects only, as on the project view)
    A record without its own date counts in the month it was entered; a finished project without a saved
    completion date takes it from its history, its scheduled dates or its last update. The note under
    the table says how many figures were placed that way, so nobody mistakes an estimate for a fact. */
@@ -208,6 +210,13 @@ function finMonthAdd(key, n){
   const [y,m]=key.split("-").map(Number);
   const t=new Date(Date.UTC(y,m-1+n,1));
   return t.toISOString().slice(0,7);
+}
+
+// The month a project's job counts in: the month chosen in the CRM, else (finished projects only)
+// the month it was completed. {month, source} or null for an unfinished project without a month.
+function projectJobMonth(p, history){
+  if(p.workMonth && FIN_MONTH_RE.test(p.workMonth)) return {month:p.workMonth, source:"manual"};
+  return finProjectDone(p) ? projectCompletionMonth(p,history) : null;
 }
 
 // When a finished project was completed: {month, source}. Sources, best first: "saved" (completedAt),
@@ -234,7 +243,8 @@ function financialsMonthly(){
     const months={};
     const row=k=>months[k] || (months[k]={month:k, leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0,
       collected:0, costs:0, completed:0, revenue:0, completedCosts:0, profit:0});
-    const notes={completion:{saved:0, history:0, scheduled:0, updated:0}, undatedCosts:0, undatedPayments:0, acceptedUnsigned:0};
+    const notes={completion:{manual:0, saved:0, history:0, scheduled:0, updated:0}, undatedCosts:0, undatedPayments:0, acceptedUnsigned:0};
+    const jobs={}; // month → the projects counted there: [{p, total, revenue, profit, source}]
     const add=(month, field, v)=>{ if(month) row(month)[field]+=v; };
 
     projects.forEach(p=>add(finMonthOf(p.createdAt),"leads",1));
@@ -286,19 +296,21 @@ function financialsMonthly(){
       for(const r of f.basic || []) add(dated(r),"costs",amount(r.amount));
       for(const r of f.unexpected || []) add(dated(r),"costs",amount(r.amount));
       for(const r of f.rework || []) add(dated(r),"costs",reworkTotal(r));
-      // Finished jobs: their whole revenue, costs and profit in the month they were completed.
-      if(finProjectDone(p)){
+      // Jobs: their whole revenue, costs and profit in the month chosen in the CRM, or else (finished
+      // projects) in the month they were completed.
+      const c=projectJobMonth(p,history);
+      if(c && c.month){
         let s;
         try{ s=financeSummary(p); }catch(e){ console.warn("Financials: could not compute",p.id,e); continue; }
-        const c=projectCompletionMonth(p,history);
         notes.completion[c.source]++;
         add(c.month,"completed",1); add(c.month,"revenue",s.totalRevenue);
         add(c.month,"completedCosts",s.totalCosts); add(c.month,"profit",s.netProfit);
+        (jobs[c.month] || (jobs[c.month]=[])).push({p, total:s.totalRevenue, costs:s.totalCosts, profit:s.netProfit, source:c.source});
       }
     }
     const list=Object.values(months).filter(r=>FIN_MONTH_RE.test(r.month));
     for(const r of list) for(const k of Object.keys(r)) if(typeof r[k]==="number") r[k]=round2(r[k]);
-    return {months, notes};
+    return {months, notes, jobs};
   });
 }
 
@@ -343,9 +355,9 @@ function renderFinancialsMonthly(){
       <td data-label="Invoiced" class="num">${amt(r.invoiced)}</td>
       <td data-label="Collected" class="num">${amt(r.collected)}</td>
       <td data-label="Costs incurred" class="num">${amt(r.costs)}</td>
-      <td data-label="Completed jobs" class="num">${r.completed || `<span class="muted">0</span>`}</td>
-      <td data-label="Revenue (completed)" class="num">${amt(r.revenue)}</td>
-      <td data-label="Profit (completed)" class="num ${sign(r.profit)}"><b>${money(r.profit)}</b></td>
+      <td data-label="Jobs" class="num">${r.completed || `<span class="muted">0</span>`}</td>
+      <td data-label="Revenue (jobs)" class="num">${amt(r.revenue)}</td>
+      <td data-label="Profit (jobs)" class="num ${sign(r.profit)}"><b>${money(r.profit)}</b></td>
       <td data-label="Margin" class="num">${finPct(r.margin)}</td>`;
   const body=rows.map(r=>`<tr data-fin-month="${r.month}"><td data-label="Month"><b>${escapeHtml(finMonthLabel(r.month))}</b></td>${cells(r)}</tr>`).join("");
   const n=data.notes, c=n.completion;
@@ -361,7 +373,7 @@ function renderFinancialsMonthly(){
   const kpis=[
     finKpi("Collected",money(t.collected),`Invoiced ${money(t.invoiced)}`,"fin-kpi-main"),
     finKpi("Costs incurred",money(t.costs),"Every project, by cost date","fin-kpi-main"),
-    finKpi("Profit (completed)",money(t.profit),`${t.completed} completed job${t.completed===1?"":"s"} · margin ${finPct(t.margin)}${best ? ` · best month ${finMonthLabel(best.month)}` : ""}`,`fin-kpi-main fin-kpi-${t.profit<0 ? "neg" : "pos"}`),
+    finKpi("Profit (jobs)",money(t.profit),`${t.completed} job${t.completed===1?"":"s"} · margin ${finPct(t.margin)}${best ? ` · best month ${finMonthLabel(best.month)}` : ""}`,`fin-kpi-main fin-kpi-${t.profit<0 ? "neg" : "pos"}`),
     finKpi("Signed",`${t.signed}`,money(t.signedAmount)),
     finKpi("Estimates",`${t.estimates}`,money(t.estimatesAmount)),
     finKpi("New leads",`${t.leads}`,rows.length ? `${round2(t.leads/rows.length).toLocaleString("en-US")} a month on average` : "")
@@ -370,18 +382,41 @@ function renderFinancialsMonthly(){
     <div class="fin fin-page fin-monthly">
       <div class="fin-kpis">${kpis}</div>
       <div class="table-wrap"><table class="table responsive-table fin-table fin-month-table">
-        <thead><tr><th>Month</th><th class="num">New leads</th><th class="num">Estimates</th><th class="num">Signed</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Costs incurred</th><th class="num">Completed jobs</th><th class="num">Revenue (completed)</th><th class="num">Profit (completed)</th><th class="num">Margin</th></tr></thead>
+        <thead><tr><th>Month</th><th class="num">New leads</th><th class="num">Estimates</th><th class="num">Signed</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Costs incurred</th><th class="num">Jobs</th><th class="num">Revenue (jobs)</th><th class="num">Profit (jobs)</th><th class="num">Margin</th></tr></thead>
         <tbody>${body}</tbody>
         <tfoot><tr class="fin-page-total"><td data-label="Month"><b>Total (${rows.length} month${rows.length===1?"":"s"})</b></td>${cells(t)}</tr></tfoot>
       </table></div>
+      ${financialsMonthProjectsHtml(data,rows)}
       ${notes.length ? `<div class="fin-month-notes small"><b>How some months were placed:</b><ul>${notes.map(x=>`<li>${escapeHtml(x)}</li>`).join("")}</ul></div>` : ""}
-      <p class="small">Months are in Pacific time. Collected, invoiced and costs follow the date of each payment, invoice and cost; a completed job's revenue, costs and profit all count in the month it was completed (Project Completed or Follow-up). Estimates count once per offer, at its highest option. Void invoices never count.</p>
+      <p class="small">Months are in Pacific time. Collected, invoiced and costs follow the date of each payment, invoice and cost. A job's revenue, costs and profit all count in its month: the month chosen on its CRM card (📅 Month), else the month it was completed (Project Completed or Follow-up). Estimates count once per offer, at its highest option. Void invoices never count.</p>
     </div>`;
+}
+
+// Under the table: each month's projects, "Client — total", for the months shown.
+function financialsMonthProjectsHtml(data, rows){
+  const shown=rows.filter(r=>(data.jobs[r.month] || []).length);
+  if(!shown.length) return `<p class="small muted">No projects in these months yet. Choose a project's month on its CRM card (📅 Month) to list it here.</p>`;
+  const how={manual:"month chosen in the CRM", saved:"completed", history:"completed (from history)", scheduled:"completed (scheduled date)", updated:"completed (last update)"};
+  return `<section class="fin-card fin-month-projects"><h3>Projects by month</h3>${shown.map(r=>{
+    const list=data.jobs[r.month].slice().sort((a,b)=>(a.p.clientName || "").localeCompare(b.p.clientName || ""));
+    const sum=round2(list.reduce((t,j)=>t+j.total,0));
+    return `<details data-fin-month-projects="${r.month}"><summary><b>${escapeHtml(finMonthLabel(r.month))}</b><span>${list.length} project${list.length===1?"":"s"} · <b>${money(sum)}</b></span></summary>
+      <div class="table-wrap"><table class="table responsive-table fin-table">
+        <thead><tr><th>Project</th><th>Stage</th><th class="num">Total</th><th class="num">Profit</th><th>Why this month</th></tr></thead>
+        <tbody>${list.map(j=>`<tr data-fin-project="${escapeHtml(j.p.id)}" class="fin-page-row">
+          <td data-label="Project"><b>${escapeHtml(j.p.clientName || j.p.address || "Unnamed client")}</b>${j.p.estimateNumber ? ` <span class="small">${escapeHtml(j.p.estimateNumber)}</span>` : ""}</td>
+          <td data-label="Stage">${escapeHtml(stageLabel(j.p.stage))}</td>
+          <td data-label="Total" class="num"><b>${money(j.total)}</b></td>
+          <td data-label="Profit" class="num ${j.profit<0 ? "fin-bad" : ""}">${money(j.profit)}</td>
+          <td data-label="Why this month" class="small">${escapeHtml(how[j.source] || "")}</td></tr>`).join("")}</tbody>
+        <tfoot><tr class="fin-page-total"><td><b>Total</b></td><td></td><td class="num"><b>${money(sum)}</b></td><td class="num"><b>${money(round2(list.reduce((t,j)=>t+j.profit,0)))}</b></td><td></td></tr></tfoot>
+      </table></div></details>`;
+  }).join("")}</section>`;
 }
 
 function exportFinancialsMonthlyCsv(){
   const rows=financialsMonthRows(financialsMonthly(),$("finPageRange").value);
-  const head=["Month","New leads","Estimates","Estimates $","Signed","Signed $","Invoiced","Collected","Costs incurred","Completed jobs","Revenue (completed)","Costs (completed)","Profit (completed)","Margin %"];
+  const head=["Month","New leads","Estimates","Estimates $","Signed","Signed $","Invoiced","Collected","Costs incurred","Jobs","Revenue (jobs)","Costs (jobs)","Profit (jobs)","Margin %"];
   const lines=[head.join(",")].concat(rows.map(r=>[r.month,r.leads,r.estimates,r.estimatesAmount,r.signed,r.signedAmount,r.invoiced,r.collected,r.costs,
     r.completed,r.revenue,r.completedCosts,r.profit,r.margin===null ? "" : r.margin].join(",")));
   const blob=new Blob(["﻿"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
