@@ -43,6 +43,34 @@ function leadSourcesField(v){
 }
 function leadSourceLabel(key){ return (LEAD_SOURCES.find(s=>s.key===key) || {}).label || key; }
 
+/* The month a project counts in ("2026-11"), chosen by hand on the CRM card or in the project
+   window. The 💰 Financials page → By month puts the project's money in that month, whatever its
+   stage (js/financials.js). Only present when set, so other projects keep exactly their shape. */
+const WORK_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+function workMonthField(v){
+  const m=String(v ?? "").trim();
+  return WORK_MONTH_RE.test(m) ? {workMonth:m} : {};
+}
+// "November 2026"
+function workMonthLabel(key){
+  if(!WORK_MONTH_RE.test(String(key || ""))) return "";
+  const [y,m]=key.split("-").map(Number);
+  return new Date(Date.UTC(y,m-1,15)).toLocaleDateString("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
+}
+// The months offered: a year back and a year ahead of this month (plus the project's own, if older).
+function workMonthChoices(current){
+  const now=localISODate().slice(0,7);
+  const [y,m]=now.split("-").map(Number);
+  const out=[];
+  for(let i=-12;i<=12;i++) out.push(new Date(Date.UTC(y,m-1+i,1)).toISOString().slice(0,7));
+  if(current && WORK_MONTH_RE.test(current) && !out.includes(current)) out.push(current);
+  return out.sort();
+}
+function workMonthOptionsHtml(current, empty="Month: not set", prefix=""){
+  return `<option value="">${escapeHtml(empty)}</option>`+workMonthChoices(current)
+    .map(k=>`<option value="${k}"${k===current?" selected":""}>${prefix}${escapeHtml(workMonthLabel(k))}</option>`).join("");
+}
+
 const PROSPECT_STATUSES = [
   {key:"quote_sent", label:"Quote sent"},
   {key:"quote_accepted", label:"Quote accepted"},
@@ -136,6 +164,7 @@ function normalizeProject(p){
     ...financeField(p.finance),
     ...completedAtField(p),
     ...leadSourcesField(p.leadSources),
+    ...workMonthField(p.workMonth),
     createdAt:isoTime(p.createdAt) || nowISO(),
     updatedAt:isoTime(p.updatedAt) || isoTime(p.createdAt) || nowISO()
   };
@@ -598,6 +627,9 @@ function renderCard(p){
         <select class="kcard-select pay-${p.paymentStatus}" data-action="payment-status" aria-label="Payment status">
           ${PAYMENT_STATUSES.map(s=>`<option value="${s.key}" ${s.key===p.paymentStatus?"selected":""}>💵 ${s.label}</option>`).join("")}
         </select>
+        <select class="kcard-select kcard-month${p.workMonth?" month-set":""}" data-action="work-month" aria-label="Month this project counts in" title="The month this project counts in on the Financials page">
+          ${workMonthOptionsHtml(p.workMonth || "","📅 Month: not set","📅 ")}
+        </select>
       </div>
       ${p.materials.length ? `<button type="button" class="kcard-materials" data-action="materials">🧱 Materials <b>${money(materialsTotal(p.materials))}</b>${p.estimateTotal?` · left ${money(p.estimateTotal-materialsTotal(p.materials))}`:""}</button>` : ""}
       ${financeCardLine(p)}
@@ -638,6 +670,20 @@ function sourceFilterOptions(all, current){
     +LEAD_SOURCES.map(s=>`<option value="${s.key}"${s.key===current?" selected":""}>${s.key} · ${escapeHtml(s.label)} (${n(s.key)})</option>`).join("")
     +`<option value="none"${current==="none"?" selected":""}>No source (${n("none")})</option>`;
 }
+// The month filter above the board: all, one month, or projects with no month yet.
+function monthFilterOptions(all, current){
+  const used=[...new Set(all.map(p=>p.workMonth).filter(Boolean))].sort().reverse();
+  if(current && WORK_MONTH_RE.test(current) && !used.includes(current)) used.unshift(current);
+  const n=k=>all.filter(p=>k==="none" ? !p.workMonth : p.workMonth===k).length;
+  return `<option value="all">All months</option>`
+    +used.map(k=>`<option value="${k}"${k===current?" selected":""}>📅 ${escapeHtml(workMonthLabel(k))} (${n(k)})</option>`).join("")
+    +`<option value="none"${current==="none"?" selected":""}>No month (${n("none")})</option>`;
+}
+function matchesMonthFilter(p, filter){
+  if(!filter || filter==="all") return true;
+  return filter==="none" ? !p.workMonth : p.workMonth===filter;
+}
+
 function matchesSourceFilter(p, filter){
   if(!filter || filter==="all") return true;
   const list=projectLeadSources(p);
@@ -674,12 +720,15 @@ function renderCrmBoard(){
   const folder=$("crmFolder").value || "";
   const sourceFilter=$("crmSourceFilter").value || "all";
   $("crmSourceFilter").innerHTML=sourceFilterOptions(all.filter(p=>folder==="all" || p.folder===folder),sourceFilter);
+  const monthFilter=$("crmMonthFilter").value || "all";
+  $("crmMonthFilter").innerHTML=monthFilterOptions(all.filter(p=>folder==="all" || p.folder===folder),monthFilter);
   $("crmFolder").innerHTML=CRM_FOLDERS.map(f=>`<option value="${f.key}"${f.key===folder?" selected":""}>${escapeHtml(f.label)} (${all.filter(p=>p.folder===f.key).length})</option>`).join("")+
     `<option value="all"${folder==="all"?" selected":""}>All leads (${all.length})</option>`;
   const projects=all
     .filter(p=>folder==="all" || p.folder===folder)
     .filter(p=>matchesAddressFilter(p,addressFilter))
     .filter(p=>matchesSourceFilter(p,sourceFilter))
+    .filter(p=>matchesMonthFilter(p,monthFilter))
     .filter(p=>!query || [p.clientName,p.clientEmail,p.clientPhone,p.address,p.estimateNumber,p.projectName].some(v=>v.toLowerCase().includes(query)))
     .sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
@@ -711,10 +760,11 @@ function handleCrmBoard(event){
   if(event.type==="change"){
     if(action==="prospect-status"){ updateProject(id,{prospectStatus:el.value}); renderCrmBoard(); }
     else if(action==="payment-status"){ updateProject(id,{paymentStatus:el.value}); renderCrmBoard(); }
+    else if(action==="work-month"){ updateProject(id,{workMonth:el.value}); renderCrmBoard(); showToast(el.value ? `Counted in ${workMonthLabel(el.value)} on the Financials page.` : "Month removed."); }
     else if(action==="task") setTask(id,el.dataset.task,el.checked);
     return;
   }
-  if(action==="prospect-status" || action==="payment-status" || action==="task") return;
+  if(action==="prospect-status" || action==="payment-status" || action==="work-month" || action==="task") return;
 
   ({
     open:()=>openProjectModal(id),
@@ -768,6 +818,7 @@ function openProjectModal(id, focusField, prefill){
   LEAD_SOURCE_KEYS.forEach(k=>{ $("pmSrc_"+k).checked=(p.leadSources || []).includes(k); });
   $("pmProspectStatus").value=p.prospectStatus;
   $("pmPaymentStatus").value=p.paymentStatus;
+  $("pmWorkMonth").innerHTML=workMonthOptionsHtml(p.workMonth || "","Not set");
   PM_JOB_TOTAL=p.estimateTotal;
   updateMaterialTotals(p.materials);
   $("pmScheduledDate").value=p.scheduledDate;
@@ -849,6 +900,7 @@ function saveProjectForm(){
     leadSources:LEAD_SOURCE_KEYS.filter(k=>$("pmSrc_"+k).checked),
     prospectStatus:$("pmProspectStatus").value,
     paymentStatus:$("pmPaymentStatus").value,
+    workMonth:$("pmWorkMonth").value,
     scheduledDate:$("pmScheduledDate").value,
     scheduledTime:$("pmScheduledTime").value,
     scheduledEndDate:$("pmScheduledEnd").value,

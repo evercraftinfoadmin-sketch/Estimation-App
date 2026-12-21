@@ -108,7 +108,7 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
     ok(got.completed === want.completed && got.revenue === want.revenue && got.completedCosts === want.completedCosts && got.profit === want.profit,
       `${label[k]}: ${want.completed} completed job, revenue $${want.revenue}, profit $${want.profit}`);
   }
-  ok(JSON.stringify(data.notes) === JSON.stringify({ completion: { saved: 1, history: 1, scheduled: 1, updated: 0 }, undatedCosts: 1, undatedPayments: 1, acceptedUnsigned: 1 }),
+  ok(JSON.stringify(data.notes) === JSON.stringify({ completion: { manual: 0, saved: 1, history: 1, scheduled: 1, updated: 0 }, undatedCosts: 1, undatedPayments: 1, acceptedUnsigned: 1 }),
     'notes: 1 completion date saved, 1 from history, 1 from the schedule; 1 undated cost; 1 undated payment; 1 accepted but not signed');
   ok(Object.keys(data.months).every(k => /^\d{4}-\d{2}$/.test(k)), 'every month key is YYYY-MM');
   // Every completed project's figures match its own Financial Dashboard tab.
@@ -128,7 +128,7 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
   const foot = await p.locator('.fin-month-table tfoot').innerText();
   ok(foot.includes('$8,750.00') && foot.includes('$4,000.00') && foot.includes('$12,500.00') && foot.includes('$16,500.00'), 'page: the total row adds up collected $8,750, costs $4,000, revenue $16,500, profit $12,500');
   const kpis = await p.locator('.fin-monthly .fin-kpis').innerText();
-  ok(kpis.includes('$8,750.00') && kpis.includes('$12,500.00') && kpis.includes('3 completed jobs'), 'page: the cards show the totals for the months shown');
+  ok(kpis.includes('$8,750.00') && kpis.includes('$12,500.00') && kpis.includes('3 jobs'), 'page: the cards show the totals for the months shown');
   const notes = await p.locator('.fin-month-notes').innerText();
   ok(/2 completed jobs have no saved completion date/.test(notes) && notes.includes('project history (1)') && notes.includes('scheduled dates (1)'), 'page: the note says how many completion months were estimated, and from what');
   ok(notes.includes('1 cost record has no date') && notes.includes('1 client payment has no date') && notes.includes('1 accepted estimate was not signed'), 'page: the note lists undated costs, undated payments and unsigned accepted estimates');
