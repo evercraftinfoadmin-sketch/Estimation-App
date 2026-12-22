@@ -328,8 +328,17 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
     const x=normalizeProject({id:'crm-x',clientName:'No estimate',finance:{contractValue:5000,basic:[{id:'b1',category:'fuel',amount:100}],
       labor:[{id:'l1',worker:'A',hours:2,rate:50,payments:[{id:'q1',amount:150}]}]}});
     const s=financeSummary(x);
-    return s.contractSource==='manual' && s.totalRevenue===5000 && s.totalCosts===200 && s.netProfit===4800 && s.unpaidPayroll===0 && s.laborPaid===150 && s.paidExpenses===200;
-  }),'a job without an estimate uses the contract value entered by hand; overpaid payroll counts as paid, never negative unpaid');
+    return s.contractSource==='manual' && s.totalRevenue===5000 && s.totalCosts===250 && s.netProfit===4750 && s.unpaidPayroll===0 && s.laborPaid===150 && s.paidExpenses===250;
+  }),'a job without an estimate uses the contract value entered by hand; overpaid payroll costs what was paid, never negative unpaid');
+  ok(await p.evaluate(()=>{
+    // Paid $900 with no hours or fixed amount entered; another person still owed $300 is not hidden by it.
+    const x=normalizeProject({id:'crm-y',clientName:'Paid only',finance:{contractValue:3650,labor:[
+      {id:'l1',worker:'Andrew',mode:'hourly',payments:[{id:'q1',amount:900,date:'2026-12-22'}]},
+      {id:'l2',worker:'Sam',mode:'fixed',fixedAmount:300}]}});
+    const s=financeSummary(x);
+    return s.costs.labor===1200 && s.totalCosts===1200 && s.netProfit===2450 && s.unpaidPayroll===300 && s.paidExpenses===900 && s.unpaidExpenses===300
+      && financeCardLine(x).includes('$2,450');
+  }),'a labor payment without hours or a fixed amount is a project cost (totals and CRM card)');
   ok(await p.evaluate(()=>normalizeFinance({labor:[{id:'a',worker:'X',hours:1,rate:1},{id:'a',worker:'X',hours:1,rate:1}]}).labor.length===1),'one record per id: duplicates are never stored');
 
   // ---------- Phone ----------

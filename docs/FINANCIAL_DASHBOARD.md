@@ -116,7 +116,8 @@ Profit Margin  = Net Profit / Total Revenue × 100 %      ("—" when there is n
 - **Approved Additional Work** = accepted change orders + additional-work entries with status Approved,
   Completed or Paid. *Proposed* work (and draft / sent change orders) is shown but never counted.
 - **Labor** counts what was earned (accrued), paid or not. Unpaid payroll = earned − paid, per person
-  (an overpayment never makes it negative).
+  (an overpayment never makes it negative). When more was paid than the hours × rate or fixed amount
+  come to (or none was entered), the amount paid is the cost, so every payment lowers the profit.
 - **Planned revenue** = the original contract; **planned profit** = original contract − planned costs.
 
 ## Cash flow vs profitability

@@ -32,7 +32,8 @@
      Total Costs    = Materials + Labor + Basic Expenses + Unexpected Expenses + Rework
      Net Profit     = Total Revenue − Total Costs
      Profit Margin  = Net Profit / Total Revenue × 100 %
-   Labor counts what was earned (accrued), whether or not it was paid yet. Proposed additional
+   Labor counts what was earned (accrued), whether or not it was paid yet, and never less than what
+   was actually paid: a payment without hours or a fixed amount is still a cost. Proposed additional
    work never counts as revenue until it is approved. */
 
 const FIN_SECTIONS = {
@@ -198,10 +199,13 @@ function financeField(raw){
   return f ? {finance:f} : {};
 }
 
-function laborTotal(r){
+// What the hours × rate (or the fixed payment) come to.
+function laborEarned(r){
   return r.mode==="fixed" ? finMoney(r.fixedAmount) : round2(amount(r.hours)*amount(r.rate));
 }
 function laborPaid(r){ return round2((r.payments || []).reduce((t,x)=>t+amount(x.amount),0)); }
+// What the entry costs the project: what was earned, or what was paid when that is more.
+function laborTotal(r){ return Math.max(laborEarned(r),laborPaid(r)); }
 function laborPayState(r){
   const total=laborTotal(r), paid=laborPaid(r);
   if(paid>0 && paid>=total) return "paid";
@@ -290,7 +294,7 @@ function financeSummary(p){
 
   // Paid vs incurred: payroll by its payments; other costs unless marked "not paid yet".
   const paidOf=(list,fn)=>sum(list.filter(r=>!r.unpaid),fn);
-  const paidExpenses=round2(paidOf(p.materials || [],materialLineTotal)+Math.min(laborPaidTotal,laborAccrued)
+  const paidExpenses=round2(paidOf(p.materials || [],materialLineTotal)+laborPaidTotal
     +paidOf(f.basic || [],r=>amount(r.amount))+paidOf(f.unexpected || [],r=>amount(r.amount))+paidOf(f.rework || [],reworkTotal));
   const unpaidExpenses=round2(totalCosts-paidExpenses);
 
@@ -711,7 +715,7 @@ function renderFinSection(p, s, type, tx){
       <td data-label="Employee"><b>${escapeHtml(r.worker || "—")}</b> ${finAttach(r.id)}</td>
       <td data-label="Work">${escapeHtml(r.description || "—")}${finNote(r.notes)}</td>
       <td data-label="Date">${finDateCell(r.date)}</td>
-      <td class="num" data-label="Hours / fixed">${r.mode==="fixed" ? "Fixed" : `${formatQty(r.hours)} h × ${money(r.rate)}`}</td>
+      <td class="num" data-label="Hours / fixed">${!laborEarned(r) ? "—" : r.mode==="fixed" ? "Fixed" : `${formatQty(r.hours)} h × ${money(r.rate)}`}</td>
       <td class="num" data-label="Total"><b>${money(laborTotal(r))}</b></td>
       <td class="num" data-label="Paid">${money(laborPaid(r))}${last?`<div class="small">${escapeHtml(formatDate(last))}</div>`:""}</td>
       <td data-label="Status">${finPayBadge(st)}</td>
@@ -1196,8 +1200,9 @@ function updateFinForm(){
   if(type==="labor"){
     const paid=round2(r.payments.reduce((t,x)=>t+amount(x.amount),0));
     const bal=round2(total-paid);
+    const earned=laborEarned(r), extra=round2(paid-earned);
     const st=paid>0 && paid>=total ? "paid" : paid>0 ? "partial" : total>0 ? "unpaid" : "paid";
-    $("finPaySummary").innerHTML=`Paid <b>${money(paid)}</b> of ${money(total)} · Balance <b>${money(Math.max(0,bal))}</b> · ${finPayBadge(st)}${bal<0?` <span class="fin-bad">Paid ${money(-bal)} more than earned</span>`:""}`;
+    $("finPaySummary").innerHTML=`Paid <b>${money(paid)}</b> of ${money(total)} · Balance <b>${money(Math.max(0,bal))}</b> · ${finPayBadge(st)}${earned>0 && extra>0?` <span class="fin-bad">Paid ${money(extra)} more than earned</span>`:""}`;
   }
 }
 
