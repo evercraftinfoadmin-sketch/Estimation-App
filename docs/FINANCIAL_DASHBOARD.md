@@ -59,6 +59,16 @@ calculation as the tab, so the numbers always match.
 1. **13 figures (KPI cards):** Total Project Revenue, Original Contract Value, Approved Additional
    Work, Total Material Costs, Total Labor Costs, Basic Expenses, Unexpected Expenses, Rework Costs,
    Total Project Costs, Net Profit, Profit Margin, Outstanding Client Payments, Unpaid Payroll.
+   **Click a figure marked ✎ to type it by hand:** contract value, approved additional work, materials,
+   labor, basic and unexpected expenses, rework. Total Project Revenue can be typed too: the contract
+   value changes to match. Costs, profit, margin, outstanding payments and unpaid payroll stay calculated.
+   - A typed total replaces the total of the records everywhere (tab, CRM card, Financials page). The
+     records and the estimate do not change, and the card says "Set by hand" with the records' total.
+   - While it is set, adding or editing records does not change that figure (a message says so).
+     **↺ Use the records total** goes back.
+   - What a typed cost adds to or removes from the records counts as paid; unpaid costs are never more
+     than the total. By month, it is spread over the months of its records (without records: the month
+     it was typed).
 2. **💵 Client Payments (money received):** **💵 Record client payment** (top of the tab) or
    **+ Record payment** in the section. Amount, date, method, note and **Recorded on**:
    - one of the project's invoices (default: the one with a balance). The payment is saved **on that
@@ -158,6 +168,7 @@ materials: [{id, name, store, qty, unitPrice, unit?, date?, notes?, unpaid?, cre
 finance: {
   plan: {materials?, labor?, basic?, unexpected?, rework?},
   contractValue?,                     // only for a job without an estimate
+  overrides?: {contract?, additional?, materials?, labor?, basic?, unexpected?, rework?},  // totals typed by hand: {value, at}
   labor:      [{id, worker, description, date, mode: "hourly"|"fixed", hours, rate, fixedAmount,
                 payments: [{id, date, amount, note}], notes, createdAt, updatedAt}],
   basic:      [{id, category, description, amount, date, unpaid?, notes, …}],

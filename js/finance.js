@@ -13,6 +13,9 @@
    - Everything else is stored on the CRM project itself, in project.finance:
        plan        planned budget {materials, labor, basic, unexpected, rework}
        contractValue  only for a job without an estimate
+       overrides   totals typed by hand on the dashboard {contract, additional, materials, labor, basic,
+                     unexpected, rework}: {value, at}. The typed total is used instead of the one
+                     computed from the records, which stay as they are.
        labor       [{id, worker, description, date, mode:"hourly"|"fixed", hours, rate, fixedAmount,
                      payments:[{id, date, amount, note}], notes}]
        basic       [{id, category, description, amount, date, unpaid, notes}]
@@ -175,6 +178,24 @@ function normalizeFinClientPayment(r){
 const FIN_NORMALIZERS = {labor:normalizeFinLabor, basic:normalizeFinBasic, unexpected:normalizeFinUnexpected,
   rework:normalizeFinRework, additional:normalizeFinAdditional, clientPayments:normalizeFinClientPayment};
 const FIN_PLAN_KEYS = ["materials","labor","basic","unexpected","rework"];
+// Figures that can be typed by hand (click the number on the dashboard).
+const FIN_TOTALS = {contract:"Original contract value", additional:"Approved additional work", materials:"Total material costs",
+  labor:"Total labor costs", basic:"Basic expenses", unexpected:"Unexpected expenses", rework:"Rework costs"};
+
+function normalizeFinOverrides(raw){
+  const out={};
+  for(const k of Object.keys(FIN_TOTALS)){
+    const o=raw && raw[k];
+    // 0 is a real value here ("this job had no labor cost").
+    if(o && typeof o==="object" && Number.isFinite(Number(o.value ?? NaN)) && Number(o.value)>=0) out[k]={value:finMoney(o.value), at:String(o.at || "")};
+  }
+  return out;
+}
+// The total typed by hand for a figure, or null when it follows the records.
+function finOverride(p, key){
+  const o=p.finance && p.finance.overrides && p.finance.overrides[key];
+  return o ? finMoney(o.value) : null;
+}
 
 // The project's financial data, or null when it has none.
 function normalizeFinance(f){
@@ -184,6 +205,8 @@ function normalizeFinance(f){
   FIN_PLAN_KEYS.forEach(k=>finSet(plan,k,finMoney(f.plan && f.plan[k])));
   if(Object.keys(plan).length) out.plan=plan;
   finSet(out,"contractValue",finMoney(f.contractValue));
+  const overrides=normalizeFinOverrides(f.overrides);
+  if(Object.keys(overrides).length) out.overrides=overrides;
   for(const [k,norm] of Object.entries(FIN_NORMALIZERS)){
     const ids=new Set();
     const list=(Array.isArray(f[k]) ? f[k] : []).filter(r=>r && typeof r==="object").map(norm)
@@ -266,7 +289,9 @@ function financeSummary(p){
   const f=p.finance || {};
   const est=p.estimateId ? getEstimate(p.estimateId) : null;
   const cs=est ? contractSummary(est) : null;
-  const originalContract=cs ? cs.original : est ? round2(amount(baseContractTotal(est))) : finMoney(f.contractValue);
+  const contractRecorded=cs ? cs.original : est ? round2(amount(baseContractTotal(est))) : finMoney(f.contractValue);
+  // Without an estimate the contract value is itself typed in, so there is nothing to override.
+  const originalContract=est ? finOverride(p,"contract") ?? contractRecorded : contractRecorded;
   const cos=finChangeOrders(p);
   const coIds=new Set(cos.map(c=>c.co.id));
   const coApproved=round2(cos.filter(c=>c.approved).reduce((t,c)=>t+c.total,0));
@@ -275,28 +300,32 @@ function financeSummary(p){
   const manual=(f.additional || []).filter(a=>!(a.changeOrderId && coIds.has(a.changeOrderId)));
   const manualApproved=round2(manual.filter(additionalApproved).reduce((t,a)=>t+amount(a.price),0));
   const manualProposed=round2(manual.filter(a=>!additionalApproved(a)).reduce((t,a)=>t+amount(a.price),0));
-  const approvedAdditional=round2(coApproved+manualApproved);
+  const additionalRecorded=round2(coApproved+manualApproved);
+  const approvedAdditional=finOverride(p,"additional") ?? additionalRecorded;
   const totalRevenue=round2(originalContract+approvedAdditional);
 
   const sum=(list,fn)=>round2(list.reduce((t,r)=>t+fn(r),0));
-  const materials=materialsTotal(p.materials || []);
   const labor=f.labor || [];
-  const laborAccrued=sum(labor,laborTotal);
-  const laborPaidTotal=sum(labor,laborPaid);
-  const unpaidPayroll=sum(labor,r=>Math.max(0,laborTotal(r)-laborPaid(r)));
-  const basic=sum(f.basic || [],r=>amount(r.amount));
-  const unexpected=sum(f.unexpected || [],r=>amount(r.amount));
-  const rework=sum(f.rework || [],reworkTotal);
-  const costs={materials, labor:laborAccrued, basic, unexpected, rework};
-  const totalCosts=round2(materials+laborAccrued+basic+unexpected+rework);
+  const recorded={contract:contractRecorded, additional:additionalRecorded}; // the totals of the records alone
+  const costs={}, unpaid={};
+  for(const k of FIN_COST_TYPES){
+    const list=finRecords(p,k);
+    recorded[k]=k==="materials" ? materialsTotal(list) : sum(list,r=>finRecordCost(k,r));
+    costs[k]=finOverride(p,k) ?? recorded[k];
+    // Payroll is unpaid until its payments; other costs only when marked "not paid yet". Never more
+    // than the total itself: what a total typed by hand adds or removes counts as paid.
+    unpaid[k]=Math.min(costs[k],k==="labor" ? sum(labor,r=>Math.max(0,laborTotal(r)-laborPaid(r)))
+      : sum(list.filter(r=>r.unpaid),r=>finRecordCost(k,r)));
+  }
+  const laborAccrued=costs.labor;
+  const unpaidPayroll=unpaid.labor;
+  const laborPaidTotal=round2(laborAccrued-unpaidPayroll);
+  const totalCosts=round2(FIN_COST_TYPES.reduce((t,k)=>t+costs[k],0));
   const netProfit=round2(totalRevenue-totalCosts);
   const margin=totalRevenue ? round2(netProfit/totalRevenue*100) : null;
 
-  // Paid vs incurred: payroll by its payments; other costs unless marked "not paid yet".
-  const paidOf=(list,fn)=>sum(list.filter(r=>!r.unpaid),fn);
-  const paidExpenses=round2(paidOf(p.materials || [],materialLineTotal)+laborPaidTotal
-    +paidOf(f.basic || [],r=>amount(r.amount))+paidOf(f.unexpected || [],r=>amount(r.amount))+paidOf(f.rework || [],reworkTotal));
-  const unpaidExpenses=round2(totalCosts-paidExpenses);
+  const unpaidExpenses=round2(FIN_COST_TYPES.reduce((t,k)=>t+unpaid[k],0));
+  const paidExpenses=round2(totalCosts-unpaidExpenses);
 
   const invoices=finProjectInvoices(p);
   const invoiced=sum(invoices,i=>i.total);
@@ -316,7 +345,7 @@ function financeSummary(p){
 
   return {
     estimate:est, contractSource:est ? "estimate" : "manual",
-    originalContract, approvedAdditional, coApproved, manualApproved,
+    recorded, originalContract, approvedAdditional, coApproved, manualApproved,
     proposedAdditional:round2(coProposed+manualProposed), changeOrders:cos,
     totalRevenue, costs, totalCosts, netProfit, margin,
     laborAccrued, laborPaid:laborPaidTotal, unpaidPayroll,
@@ -334,11 +363,10 @@ function hasFinanceData(p){ return !!(p.finance || (p.materials && p.materials.l
 function financeCardLine(p){
   const f=p.finance || {};
   if(!hasFinanceData(p) && !["job","started","completed","followup"].includes(p.stage)) return "";
-  const revenue=round2((p.estimateId ? p.estimateTotal : finMoney(f.contractValue))
+  const byHand=f.overrides && (f.overrides.contract || f.overrides.additional);
+  const revenue=byHand ? financeSummary(p).totalRevenue : round2((p.estimateId ? p.estimateTotal : finMoney(f.contractValue))
     +(f.additional || []).filter(a=>!a.changeOrderId && additionalApproved(a)).reduce((t,a)=>t+amount(a.price),0));
-  const costs=round2(materialsTotal(p.materials || [])+(f.labor || []).reduce((t,r)=>t+laborTotal(r),0)
-    +(f.basic || []).reduce((t,r)=>t+amount(r.amount),0)+(f.unexpected || []).reduce((t,r)=>t+amount(r.amount),0)
-    +(f.rework || []).reduce((t,r)=>t+reworkTotal(r),0));
+  const costs=round2(FIN_COST_TYPES.reduce((t,k)=>t+(finOverride(p,k) ?? finRecords(p,k).reduce((a,r)=>a+finRecordCost(k,r),0)),0));
   if(!revenue && !costs) return `<button type="button" class="kcard-finance" data-action="finance">💰 Financials</button>`;
   const profit=round2(revenue-costs);
   const pct=revenue ? ` · ${(Math.round(profit/revenue*1000)/10).toLocaleString("en-US")}%` : "";
@@ -388,6 +416,23 @@ function saveFinancePlan(projectId, plan, contractValue){
   p.finance.plan=plan;
   if(contractValue!==undefined) p.finance.contractValue=contractValue;
   p.updatedAt=nowISO();
+  return saveProjects(list) ? normalizeProject(p) : null;
+}
+
+// Saves a total typed by hand; value null goes back to the total of the records.
+function saveFinanceOverride(projectId, key, value){
+  const list=loadProjects();
+  const p=list.find(x=>x.id===projectId);
+  if(!p) return null;
+  const now=nowISO();
+  p.finance=p.finance || {};
+  if(key==="contract" && !(p.estimateId && getEstimate(p.estimateId))) p.finance.contractValue=value || 0;
+  else{
+    const o={...(p.finance.overrides || {})};
+    if(value===null) delete o[key]; else o[key]={value, at:now};
+    p.finance.overrides=o;
+  }
+  p.updatedAt=now;
   return saveProjects(list) ? normalizeProject(p) : null;
 }
 
@@ -459,8 +504,11 @@ function showProjectTab(tab, section){
   if(t==="projects") renderProjectsPane();
 }
 
-function finKpi(label, value, sub="", cls=""){
-  return `<div class="fin-kpi ${cls}"><span class="fin-kpi-label">${escapeHtml(label)}</span><b class="fin-kpi-value">${value}</b>${sub?`<span class="fin-kpi-sub">${sub}</span>`:""}</div>`;
+// editKey: the figure can be typed by hand (a key of FIN_TOTALS, or "revenue").
+function finKpi(label, value, sub="", cls="", editKey=""){
+  const val=editKey ? `<button type="button" class="fin-kpi-value fin-kpi-edit" data-fin-total="${editKey}" title="Click to change" aria-label="Change ${escapeHtml(label)}: ${value}">${value}</button>`
+    : `<b class="fin-kpi-value">${value}</b>`;
+  return `<div class="fin-kpi ${cls}"><span class="fin-kpi-label">${escapeHtml(label)}</span>${val}${sub?`<span class="fin-kpi-sub">${sub}</span>`:""}</div>`;
 }
 
 function finPct(v){ return v===null ? "—" : `${v.toLocaleString("en-US",{minimumFractionDigits:1,maximumFractionDigits:1})}%`; }
@@ -551,15 +599,17 @@ function renderFinanceDashboard(){
   const addSub=[s.coApproved ? `Change orders ${money(s.coApproved)}` : "", s.manualApproved ? `Extra work ${money(s.manualApproved)}` : "",
     s.proposedAdditional ? `<span class="muted">Proposed ${money(s.proposedAdditional)} not counted</span>` : ""].filter(Boolean).join(" · ") || "Only after client approval";
 
+  const byHand=k=>finTotalByHand(p,s,k) ? `<span class="fin-by-hand">✎ Set by hand</span> · ${k==="contract" ? "estimate" : "records"} ${money(s.recorded[k])}` : "";
+  const total=(label,k,sub="",cls="")=>finKpi(label,money(s.costs[k]),[byHand(k),sub].filter(Boolean).join(" · "),cls,k);
   const kpis=[
-    finKpi("Total Project Revenue",money(s.totalRevenue),"Contract + approved additional work","fin-kpi-main"),
-    finKpi("Original Contract Value",money(s.originalContract),contractSub),
-    finKpi("Approved Additional Work",money(s.approvedAdditional),addSub),
-    finKpi("Total Material Costs",money(s.costs.materials),`${(p.materials || []).length} purchase${(p.materials || []).length===1?"":"s"}`),
-    finKpi("Total Labor Costs",money(s.costs.labor),`Paid ${money(s.laborPaid)}`),
-    finKpi("Basic Expenses",money(s.costs.basic)),
-    finKpi("Unexpected Expenses",money(s.costs.unexpected),"Not in the original estimate",s.costs.unexpected ? "fin-kpi-warn" : ""),
-    finKpi("Rework Costs",money(s.costs.rework),"Losses from corrections",s.costs.rework ? "fin-kpi-warn" : ""),
+    finKpi("Total Project Revenue",money(s.totalRevenue),"Contract + approved additional work","fin-kpi-main","revenue"),
+    finKpi("Original Contract Value",money(s.originalContract),[byHand("contract"),contractSub].filter(Boolean).join(" · "),"","contract"),
+    finKpi("Approved Additional Work",money(s.approvedAdditional),[byHand("additional"),addSub].filter(Boolean).join(" · "),"","additional"),
+    total("Total Material Costs","materials",`${(p.materials || []).length} purchase${(p.materials || []).length===1?"":"s"}`),
+    total("Total Labor Costs","labor",`Paid ${money(s.laborPaid)}`),
+    total("Basic Expenses","basic"),
+    total("Unexpected Expenses","unexpected","Not in the original estimate",s.costs.unexpected ? "fin-kpi-warn" : ""),
+    total("Rework Costs","rework","Losses from corrections",s.costs.rework ? "fin-kpi-warn" : ""),
     finKpi("Total Project Costs",money(s.totalCosts),"Incurred (paid or not)","fin-kpi-main"),
     finKpi("Net Profit",money(s.netProfit),"Revenue − costs",`fin-kpi-main fin-kpi-${sign(s.netProfit)}`),
     finKpi("Profit Margin",finPct(s.margin),"Net profit ÷ revenue",`fin-kpi-${s.margin===null ? "" : sign(s.margin)}`),
@@ -789,6 +839,8 @@ function renderFinSection(p, s, type, tx){
     summary=`Approved <b>${money(s.approvedAdditional)}</b> (added to revenue)${s.proposedAdditional?` · Proposed <b>${money(s.proposedAdditional)}</b> (not counted yet)`:""}${shownNote(manual.length+cos.length,manualAll.length+s.changeOrders.length-linkedCos.size)}`;
     hint="Work added after the estimate was approved. It adds to revenue only once the client approves it. Change orders made in Estimates appear here automatically; link an entry to a change order to add its expected costs without counting it twice.";
   }
+
+  if(finTotalByHand(p,s,type)) summary+=` · <span class="fin-by-hand">✎ Total set by hand</span> (records ${money(s.recorded[type])})`;
 
   const empty=`<tr><td colspan="9" class="muted">${finFilterActive() ? "No records match the filters." : "No records yet."}</td></tr>`;
   return `
@@ -1149,6 +1201,67 @@ function openFinancePlan(p){
   $("finP_materials").focus();
 }
 
+function finTotalByHand(p, s, key){ return finOverride(p,key)!==null && (key!=="contract" || s.contractSource==="estimate"); }
+
+// Click on a figure: type its total by hand. Total revenue = contract + additional work, so typing
+// the revenue sets the contract value.
+function openFinanceTotal(key){
+  const p=getProject(EDITING_PROJECT_ID);
+  if(!p || (key!=="revenue" && !FIN_TOTALS[key])) return;
+  const s=financeSummary(p);
+  const isRevenue=key==="revenue", target=isRevenue ? "contract" : key;
+  const label=isRevenue ? "Total project revenue" : FIN_TOTALS[key];
+  const now=isRevenue ? s.totalRevenue : key==="contract" ? s.originalContract : key==="additional" ? s.approvedAdditional : s.costs[key];
+  const est=s.contractSource==="estimate";
+  const hint=isRevenue ? `Contract + approved additional work (${money(s.approvedAdditional)}). The contract value changes to match${est ? "; the estimate itself does not change" : ""}.`
+    : key==="contract" ? (est ? `Estimate ${escapeHtml(s.estimate.estimateNumber)}: ${money(s.recorded.contract)}. The estimate itself does not change.` : "This job has no estimate, so its contract value is entered here.")
+    : `Records add up to ${money(s.recorded[key])}. They are kept; while the total is set by hand, adding or editing records does not change it.`;
+  FIN_EDIT={projectId:p.id, type:"total", id:key, isNew:false};
+  $("finModalTitle").textContent=`Change ${label.toLowerCase()}`;
+  $("finFormFields").innerHTML=`<div class="field"><label for="finTotalValue">${escapeHtml(label)} ($)</label>
+      <input id="finTotalValue" type="number" min="0" step="0.01" inputmode="decimal" value="${now}"><span class="small">${hint}</span></div>
+    ${finTotalByHand(p,s,target) ? `<button type="button" class="btn btn-light btn-sm" data-fin-total-reset="${target}">↺ Use the ${target==="contract" ? "estimate" : "records"} total (${money(s.recorded[target])})</button>` : ""}`;
+  $("finFormAttachments").innerHTML="";
+  $("finFormAttachments").dataset.owner="";
+  $("finFormDelete").hidden=true;
+  $("finFormSave").disabled=false;
+  openModal("finModal");
+  $("finTotalValue").focus();
+  $("finTotalValue").select();
+}
+
+function submitFinanceTotal(){
+  const {projectId, id:key}=FIN_EDIT;
+  const el=$("finTotalValue");
+  const stop=msg=>{ alert(msg); el.focus(); };
+  if(!el.value.trim() || !Number.isFinite(Number(el.value))){ stop("Please enter an amount (0 is allowed)."); return; }
+  if(Number(el.value)<0){ stop("The amount cannot be negative."); return; }
+  const p=getProject(projectId);
+  if(!p){ alert("This project no longer exists."); return; }
+  const s=financeSummary(p);
+  let value=finMoney(el.value), target=key;
+  if(key==="revenue"){
+    if(value<s.approvedAdditional){ stop(`Total revenue cannot be less than the approved additional work (${money(s.approvedAdditional)}). Change that figure first.`); return; }
+    value=round2(value-s.approvedAdditional);
+    target="contract";
+  }
+  // The same total as the records: nothing to keep by hand.
+  const manualContract=target==="contract" && s.contractSource==="manual";
+  applyFinanceTotal(projectId,target,!manualContract && value===s.recorded[target] ? null : value);
+}
+
+function applyFinanceTotal(projectId, key, value){
+  if(!saveFinanceOverride(projectId,key,value)) return;
+  FIN_EDIT=null;
+  closeModal("finModal");
+  afterFinanceChange(`${FIN_TOTALS[key]} saved.`);
+}
+
+// Added to the message after a record changes while its total is set by hand.
+function finByHandNote(p, type){
+  return p && finOverride(p,type)!==null ? ` ${FIN_TOTALS[type]} is set by hand, so it did not change.` : "";
+}
+
 function readFinPayRows(){
   return [...$("finPayRows").querySelectorAll(".fin-pay-row")].map(r=>({
     id:r.dataset.payId, date:r.querySelector(".fin-pay-date").value,
@@ -1173,7 +1286,7 @@ function readFinForm(){
 
 // Shows / hides dependent fields and the computed total while typing.
 function updateFinForm(){
-  if(FIN_EDIT && FIN_EDIT.type==="payment") return;
+  if(FIN_EDIT && (FIN_EDIT.type==="payment" || FIN_EDIT.type==="total")) return;
   if(!FIN_EDIT || FIN_EDIT.type==="plan"){
     if(FIN_EDIT && FIN_EDIT.type==="plan"){
       const t=[...$("finFormFields").querySelectorAll("[data-fin-plan]")].reduce((s,el)=>s+amount(el.value),0);
@@ -1245,6 +1358,7 @@ function finDuplicateOf(p, type, rec){
 function submitFinanceForm(){
   if(!FIN_EDIT || $("finFormSave").disabled) return;
   if(FIN_EDIT.type==="payment"){ submitClientPaymentForm(); return; }
+  if(FIN_EDIT.type==="total"){ submitFinanceTotal(); return; }
   const {projectId, type}=FIN_EDIT;
   if(type==="plan"){
     const plan={};
@@ -1290,7 +1404,7 @@ function submitFinanceForm(){
   const wasNew=FIN_EDIT.isNew;
   FIN_EDIT=null;
   closeModal("finModal");
-  afterFinanceChange(`${FIN_SECTIONS[type].one} ${wasNew ? "added" : "saved"}.`);
+  afterFinanceChange(`${FIN_SECTIONS[type].one} ${wasNew ? "added" : "saved"}.${finByHandNote(saved,type)}`);
 }
 
 function afterFinanceChange(message){
@@ -1312,7 +1426,7 @@ function confirmDeleteFinanceRecord(type, id){
   const what=r.name || r.description || r.worker || FIN_SECTIONS[type].one;
   if(!confirm(`Delete this ${FIN_SECTIONS[type].one.toLowerCase()}: "${what}"?${type==="labor" && r.payments ? "\n\nIts payment history is deleted too." : ""}`)) return false;
   if(!deleteFinanceRecord(p.id,type,id)) return false;
-  afterFinanceChange(`${FIN_SECTIONS[type].one} deleted.`);
+  afterFinanceChange(`${FIN_SECTIONS[type].one} deleted.${finByHandNote(p,type)}`);
   return true;
 }
 
@@ -1371,6 +1485,8 @@ function handleFinancePaneClick(e){
   const t=e.target;
   const add=t.closest("[data-fin-add]");
   if(add){ openFinanceForm(add.dataset.finAdd); return; }
+  const total=t.closest("[data-fin-total]");
+  if(total){ openFinanceTotal(total.dataset.finTotal); return; }
   if(t.closest("[data-fin-pay-new]")){ openClientPaymentForm(); return; }
   const payEdit=t.closest("[data-fin-pay-edit]");
   if(payEdit){ openClientPaymentForm(payEdit.dataset.finPayEdit); return; }
@@ -1412,6 +1528,8 @@ function handleFinancePaneChange(e){
 
 function handleFinFormClick(e){
   if(e.target.closest("[data-fin-close]")){ closeFinanceForm(); return; }
+  const reset=e.target.closest("[data-fin-total-reset]");
+  if(reset && FIN_EDIT){ applyFinanceTotal(FIN_EDIT.projectId,reset.dataset.finTotalReset,null); return; }
   const pay=e.target.closest("[data-fin-pay]");
   if(pay && FIN_EDIT && FIN_EDIT.type==="labor"){
     FIN_EDIT.payments=readFinPayRows();
@@ -1479,6 +1597,12 @@ function financeEvents(b, p){
   }
   if(JSON.stringify(fb.plan || {})!==JSON.stringify(fp.plan || {}) || (fb.contractValue || 0)!==(fp.contractValue || 0))
     out.push({projectId:p.id, kind:"paid", title:"Planned budget updated"});
+  for(const k of Object.keys(FIN_TOTALS)){
+    const was=finOverride(b,k), is=finOverride(p,k);
+    if(was===is) continue;
+    out.push({projectId:p.id, kind:"paid", title:is===null ? `${FIN_TOTALS[k]}: no longer set by hand` : `${FIN_TOTALS[k]} set by hand: ${money(is)}`,
+      details:was!==null && is!==null ? actChange("Amount",money(was),money(is)) : ""});
+  }
   return out;
 }
 

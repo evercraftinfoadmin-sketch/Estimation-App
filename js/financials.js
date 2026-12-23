@@ -291,11 +291,15 @@ function financialsMonthly(){
         if(got) add(finMonthOf(a.date) || finMonthOf(a.approvalDate) || entered(a),"collected",got);
       }
       // Costs, in the month they were incurred.
-      for(const m of p.materials || []) add(dated(m),"costs",materialLineTotal(m));
-      for(const r of f.labor || []) add(dated(r),"costs",laborTotal(r));
-      for(const r of f.basic || []) add(dated(r),"costs",amount(r.amount));
-      for(const r of f.unexpected || []) add(dated(r),"costs",amount(r.amount));
-      for(const r of f.rework || []) add(dated(r),"costs",reworkTotal(r));
+      // A total set by hand is spread over its records' months in proportion; without records it
+      // counts in the month it was typed.
+      for(const type of FIN_COST_TYPES){
+        const recs=finRecords(p,type), byHand=finOverride(p,type);
+        const recorded=recs.reduce((t,r)=>t+finRecordCost(type,r),0);
+        const share=byHand===null ? 1 : recorded ? byHand/recorded : 0;
+        for(const r of recs) add(dated(r),"costs",finRecordCost(type,r)*share);
+        if(byHand && !recorded) add(finMonthOf(f.overrides[type].at) || finMonthOf(p.createdAt),"costs",byHand);
+      }
       // Jobs: their whole revenue, costs and profit in the month chosen in the CRM, or else (finished
       // projects) in the month they were completed.
       const c=projectJobMonth(p,history);
