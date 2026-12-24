@@ -1286,7 +1286,7 @@ function readFinForm(){
 
 // Shows / hides dependent fields and the computed total while typing.
 function updateFinForm(){
-  if(FIN_EDIT && (FIN_EDIT.type==="payment" || FIN_EDIT.type==="total")) return;
+  if(FIN_EDIT && ["payment","total","misc"].includes(FIN_EDIT.type)) return;
   if(!FIN_EDIT || FIN_EDIT.type==="plan"){
     if(FIN_EDIT && FIN_EDIT.type==="plan"){
       const t=[...$("finFormFields").querySelectorAll("[data-fin-plan]")].reduce((s,el)=>s+amount(el.value),0);
@@ -1359,6 +1359,7 @@ function submitFinanceForm(){
   if(!FIN_EDIT || $("finFormSave").disabled) return;
   if(FIN_EDIT.type==="payment"){ submitClientPaymentForm(); return; }
   if(FIN_EDIT.type==="total"){ submitFinanceTotal(); return; }
+  if(FIN_EDIT.type==="misc"){ submitMiscExpense(); return; } // js/financials.js
   const {projectId, type}=FIN_EDIT;
   if(type==="plan"){
     const plan={};
@@ -1622,6 +1623,7 @@ function wireFinanceEvents(){
   $("finFormDelete").addEventListener("click",()=>{
     if(!FIN_EDIT) return;
     const {type,id}=FIN_EDIT;
+    if(type==="misc"){ if(confirmDeleteMiscExpense(id)){ FIN_EDIT=null; closeModal("finModal"); } return; }
     if(type==="payment"){ if(confirmDeleteClientPayment(FIN_EDIT.ref)){ FIN_EDIT=null; closeModal("finModal"); } return; }
     if(confirmDeleteFinanceRecord(type,id)){ FIN_EDIT=null; closeModal("finModal"); }
   });

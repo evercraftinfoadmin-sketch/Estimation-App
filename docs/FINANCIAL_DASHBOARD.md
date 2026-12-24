@@ -39,6 +39,14 @@ last year or all months, with a total row, summary cards and its own **⬇ Expor
 | Collected | client payments received that month: invoice payments, deposits on the project, money received for additional work |
 | Costs incurred | materials, labor, basic and unexpected expenses and rework, by their own date, for every project |
 | Completed jobs, Revenue, Profit, Margin | projects completed that month, with their whole revenue, costs and profit (the same figures as their Financial Dashboard tab) |
+| Misc expenses, Net profit | company expenses entered for that month, and the job profit minus them |
+
+**🧾 Misc expenses** (gas, insurance, phone, software…) belong to a month, not to a project: **+ Misc
+expense** at the top of the page, or **+ Add** in the month's row. Month, amount, what for, notes. They are
+listed under the table, where they can be edited or deleted, and are in the CSV. "Costs incurred" stays
+project costs only, and the project figures and the By project view do not change. Stored in `evercraftMiscExpenses`
+and shared through the Base44 table `MiscExpense` ([base44-misc-expense-entity.json](base44-misc-expense-entity.json));
+until that table exists they stay in the browser where they were entered, then upload by themselves.
 
 Where a date is missing:
 - a project saves **when it was completed** the moment it moves to Project Completed (kept when it moves
