@@ -344,6 +344,13 @@ h1 .status-badge{margin-left:8px;position:relative;top:-2px}
 .kcard-pay .kcard-select{width:100%}
 .kcard-select.kcard-month{background:#fff;color:#64748b}
 .kcard-select.kcard-month.month-set{background:#f5f3ff;border-color:#ddd6fe;color:#5b21b6;font-weight:700}
+/* 14 columns: on a computer "+ Add" is just "+" and the cells are tighter, so Net profit stays in view */
+@media (min-width:901px){
+  .fin-month-table .misc-add span{display:none}
+  .fin-month-table td,.fin-month-table th{padding-left:4px;padding-right:4px;font-size:12px}
+  .fin-month-table th{font-size:10px;letter-spacing:0}
+  .fin-month-table .misc-add{font-size:15px;line-height:1}
+}
 .fin-month-projects{margin-top:14px}
 .fin-month-projects details{border:1px solid var(--line);border-radius:8px;margin:6px 0;background:#fff}
 .fin-month-projects summary{cursor:pointer;padding:8px 12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}

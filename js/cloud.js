@@ -59,7 +59,7 @@ const CLOUD_LISTS = [
   {key:STORAGE_KEYS.invoices, entity:"Invoice", fields:["invoiceNumber","date","dueDate","estimateId","estimateNumber","crmProjectId",
     "clientName","clientEmail","clientPhone","address","items","markup","taxRate","taxMode","subtotal","markupAmount","taxAmount",
     "total","payments","paid","balance","status","clientMessage","createdAt","updatedAt"]},
-  {key:STORAGE_KEYS.miscExpenses, entity:"MiscExpense", optional:true, fields:["month","description","amount","notes","createdAt","updatedAt"]}
+  {key:STORAGE_KEYS.miscExpenses, entity:"MiscExpense", optional:true, /* kind travels in extra */ fields:["month","description","amount","notes","createdAt","updatedAt"]}
 ];
 const CLOUD_NUMBER_FIELDS = new Set(["addressLatitude","addressLongitude","defaultPrice","drywallTotal","stuccoTotal","paintingTotal",
   "otherTotal","subtotal","markup","markupAmount","taxRate","taxAmount","customerTotal","estimateTotal","salesTax",
