@@ -14,8 +14,13 @@ const SIGN_TYPES = {
   completion:{label:"Certificate of Completion", short:"Completion"}
 };
 const SIGN_REFRESH_MS = 60000;
+// The regular check asks only for documents signed lately (one storage read in the service). A full
+// check reads every waiting document: twice a day per browser, and with "Check now".
+const SIGN_FULL_MS = 12*3600000;
+const SIGN_FULL_KEY = storageKey("evercraftSignFullCheck");
 let SIGN_LAST_REFRESH = 0;
 let SIGN_REFRESHING = false;
+let SIGN_ERROR = ""; // why the last check failed
 
 function signServiceUrl(){
   return String((window.EVERCRAFT_CONFIG || {}).signServiceUrl || "").trim().replace(/\/+$/,"");
@@ -346,8 +351,11 @@ async function refreshSignatures(force){
   if(!pending.length) return false;
   SIGN_REFRESHING=true;
   try{
-    const res=await signCall("/sign/status",{ids:[...new Set(pending)]});
-    if(res.error || !Array.isArray(res.items)) return false;
+    const full=!!force || Date.now()-num(readStore(SIGN_FULL_KEY,0))>SIGN_FULL_MS;
+    const res=await signCall("/sign/status",{ids:[...new Set(pending)],...(full?{full:true}:{})});
+    if(res.error || !Array.isArray(res.items)){ SIGN_ERROR=res.error || "The signing service did not answer correctly."; return false; }
+    SIGN_ERROR="";
+    if(full) writeStore(SIGN_FULL_KEY,Date.now());
     const byId=new Map(res.items.filter(i=>i.status!=="pending").map(i=>[i.id,i]));
     if(!byId.size) return false;
     const apply=list=>{ let changed=false; const out=list.map(s=>{ const i=byId.get(s.id); if(!i || s.status!=="pending") return s; changed=true; return {...s,status:i.status,signedAt:i.signedAt||"",signerName:i.signerName||"",chosenOption:i.chosenOption||""}; }); return changed ? out : null; };
@@ -422,13 +430,21 @@ function estimateSignBadgeHtml(e){
   return signBadgeHtml(s || (other && other.chosenOption ? other : null),"Signature");
 }
 
-function handleSignBadge(btn){
+async function handleSignBadge(btn){
   const id=btn.dataset.signId;
-  if(btn.dataset.signed==="1"){ downloadSignedPdf(id); return; }
+  if(btn.dataset.signed==="1"){
+    if(btn.disabled) return;
+    btn.disabled=true; // one download per click
+    showToast("Preparing the signed PDF…");
+    try{ await downloadSignedPdf(id); }
+    catch(e){ console.warn("Signed PDF:",e); alert("The signed PDF could not be made. Try again, or use \"View online\" on the Signatures page."); }
+    finally{ btn.disabled=false; }
+    return;
+  }
   const url=btn.dataset.signUrl;
-  try{ navigator.clipboard && navigator.clipboard.writeText(url).catch(()=>{}); }catch(e){}
-  showToast("Signing link copied. Paste it in a message to the client if they did not get the email.");
-  refreshSignatures(true);
+  if(await copyText(url)) showToast("Signing link copied. Paste it in a message to the client if they did not get the email.");
+  else prompt("Copy the signing link:",url);
+  refreshSignatures();
 }
 
 /* ---------- Signatures page ---------- */
@@ -476,6 +492,6 @@ function wireSignEvents(){
   });
   $("signFilter").addEventListener("change",renderSignaturesPage);
   $("signSearch").addEventListener("input",renderSignaturesPage);
-  $("btnSignRefresh").addEventListener("click",async()=>{ await refreshSignatures(true); renderSignaturesPage(); showToast("Signatures checked."); });
-  if(signServiceUrl()) setInterval(()=>refreshSignatures(),SIGN_REFRESH_MS);
+  $("btnSignRefresh").addEventListener("click",async()=>{ SIGN_ERROR=""; await refreshSignatures(true); renderSignaturesPage(); if(SIGN_ERROR) alert(SIGN_ERROR); else showToast("Signatures checked."); });
+  if(signServiceUrl()) setInterval(()=>{ if(!document.hidden) refreshSignatures(); },SIGN_REFRESH_MS);
 }

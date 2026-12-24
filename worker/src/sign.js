@@ -48,6 +48,23 @@ async function load(env, id) {
 }
 const save = (env, rec) => env.MAIL_KV.put("sig:" + rec.id, JSON.stringify(rec));
 const summary = r => ({ id: r.id, type: r.type, title: r.title, status: r.status, createdAt: r.createdAt, signedAt: r.signedAt || "", signerName: r.signerName || "", cancelledAt: r.cancelledAt || "", group: r.group || "", option: r.option || "", chosenOption: r.chosenOption || "" });
+// Documents signed or withdrawn lately, in ONE record per app. The CRM asks for news every minute with
+// all its waiting documents; reading each of them used up Cloudflare's daily KV reads (100,000 on the
+// free plan), and then nothing that needs storage worked: signing pages, signed PDFs, email.
+const doneKey = appId => `sigdone:${appId}`;
+const MAX_DONE = 500;
+async function doneList(env, appId) {
+  const raw = await env.MAIL_KV.get(doneKey(appId));
+  try { const v = JSON.parse(raw || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+// Best effort: a document missed here is found by the CRM's full check (twice a day, or "Check now").
+async function addDone(env, rec) {
+  try {
+    const list = (await doneList(env, rec.appId)).filter(r => r.id !== rec.id);
+    list.push(summary(rec));
+    await env.MAIL_KV.put(doneKey(rec.appId), JSON.stringify(list.slice(-MAX_DONE)));
+  } catch (e) {}
+}
 const groupKey = (appId, group) => `sgroup:${appId}:${group}`;
 async function groupIds(env, appId, group) {
   try { const v = JSON.parse((await env.MAIL_KV.get(groupKey(appId, group))) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
@@ -102,9 +119,14 @@ export async function signRoutes(request, env, url, cors, h) {
     return h.json({ ok: true, id: rec.id, url: `${url.origin}/s/${token}`, createdAt: rec.createdAt, docHash: rec.docHash }, 200, cors);
   }
   if (p === "/sign/status") {
-    const ids = Array.isArray(body.ids) ? body.ids.slice(0, 200).map(String) : [];
-    const items = [];
-    for (const id of ids) { const r = await load(env, id); if (r && r.appId === who.appId) items.push(summary(r)); }
+    // Normally one read: only documents that are no longer waiting are answered.
+    // full: also reads every other document by itself.
+    const ids = new Set(Array.isArray(body.ids) ? body.ids.slice(0, 2000).map(String) : []);
+    const items = (await doneList(env, who.appId)).filter(r => ids.has(r.id));
+    if (body.full === true) {
+      items.forEach(r => ids.delete(r.id));
+      for (const id of [...ids].slice(0, 400)) { const r = await load(env, id); if (r && r.appId === who.appId) items.push(summary(r)); }
+    }
     return h.json({ items }, 200, cors);
   }
   if (p === "/sign/get" || p === "/sign/cancel") {
@@ -114,6 +136,7 @@ export async function signRoutes(request, env, url, cors, h) {
     if (r.status !== "pending") return h.json({ error: "Only a document that is not signed yet can be withdrawn." }, 409, cors);
     r.status = "cancelled"; r.cancelledAt = new Date().toISOString(); r.cancelledBy = String(who.user.email || "");
     await save(env, r);
+    await addDone(env, r);
     return h.json({ ok: true, ...summary(r) }, 200, cors);
   }
   return h.json({ error: "Not found" }, 404, cors);
@@ -141,6 +164,7 @@ async function clientSign(request, rec, token, env, url, h) {
   rec.userAgent = String(request.headers.get("User-Agent") || "").slice(0, 300);
   rec.consent = CONSENT;
   await save(env, rec);
+  await addDone(env, rec);
 
   // Notify the company and send the client a link to the signed copy (best effort).
   const link = `${url.origin}/s/${token}`;
