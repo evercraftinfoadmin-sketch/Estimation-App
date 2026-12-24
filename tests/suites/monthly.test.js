@@ -148,7 +148,7 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#btnFinExport')]);
   const csv = fs.readFileSync(await dl.path(), 'utf8').replace(/^﻿/, '').split('\r\n');
   ok(dl.suggestedFilename().startsWith('financials-monthly-') && csv[0].startsWith('Month,New leads,Estimates'), 'CSV: "By month" exports the monthly table');
-  ok(csv.includes(`${M1},1,1,5000,0,0,10000,5000,2500,1,10000,3000,7000,70,0,7000`), 'CSV: last month\'s row has every figure');
+  ok(csv.includes(`${M1},1,1,5000,0,0,10000,5000,2500,1,10000,3000,7000,70,0,0,7000`), 'CSV: last month\'s row has every figure');
   ok(csv.length === 4, 'CSV: one line per month shown, plus the header');
 
   // remembered after a reload; "By project" still works
@@ -168,7 +168,7 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
   await p.click('#finFormSave');
   ok(await p.isVisible('#miscAmount'), 'misc: an amount is required');
   await p.fill('#miscAmount', '120.50'); await p.fill('#miscDescription', 'Gas'); await p.fill('#miscNotes', 'van <b>1</b>'); await p.click('#finFormSave');
-  await p.locator(`[data-fin-month="${M1}"] [data-misc-add]`).click();
+  await p.locator(`[data-fin-month="${M1}"] [data-misc-add]:not([data-misc-kind])`).click();
   ok(await p.inputValue('#miscMonth') === M1, 'misc: + Add in a row uses that month');
   await p.fill('#miscAmount', '1000'); await p.fill('#miscDescription', 'Insurance'); await p.click('#finFormSave');
   const mm = () => p.evaluate(() => { const d = financialsMonthly(), rows = financialsMonthRows(d, 'all'); return Object.fromEntries(rows.map(r => [r.month, [r.misc, r.net, r.profit, r.costs]])); });
@@ -187,7 +187,22 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
   ok((await mm())[M1][0] === 1200, 'misc: kept after a reload');
   await p.locator(`[data-fin-month-misc="${M1}"] [data-misc-delete]`).first().click();
   ok(await p.evaluate(() => loadMiscExpenses().length) === 1, 'misc: delete');
+  // returns: money back adds to the net profit
+  const left = (await mm())[M1];
+  await p.click('#btnReturnAdd');
+  ok((await p.textContent('#finModalTitle')) === 'Add return' && await p.inputValue('#miscMonth') === M0, 'returns: ↩ Return opens its own form');
+  await p.fill('#miscAmount', '45.25'); await p.fill('#miscDescription', 'Home Depot'); await p.click('#finFormSave');
+  await p.locator(`[data-fin-month="${M1}"] [data-misc-kind=return]`).click();
+  await p.fill('#miscAmount', '100'); await p.fill('#miscDescription', 'Paint'); await p.click('#finFormSave');
+  mi = await mm();
+  ok(mi[M0][1] === 4045.25 && mi[M1][1] === left[1] + 100 && mi[M1][0] === left[0], 'returns: added to the net profit of their month; misc expenses do not change');
+  ok((await p.locator(`[data-fin-month-misc="${M0}"]`).innerText()).includes('+$45.25') && (await p.locator('.fin-monthly .fin-kpis').innerText()).includes('$145.25'), 'returns: listed with misc, total on its card');
+  await p.locator(`[data-fin-month-misc="${M0}"] [data-misc-edit]`).click();
+  await p.fill('#miscAmount', '50'); await p.click('#finFormSave');
+  ok((await mm())[M0][1] === 4050, 'returns: an edited return stays a return');
   await p.setViewportSize({ width: 1500, height: 1200 });
+  ok(await p.evaluate(() => { const w = document.querySelector('.fin-month-table').closest('.table-wrap'); return w.scrollWidth <= w.clientWidth + 1; }), 'computer: the whole monthly table fits, Net profit included');
+  await p.evaluate(() => window.scrollTo(0, 0));
   await p.screenshot({ path: require('path').join(__dirname, '..', 'output', 'misc-desktop.png') });
 
   // phone width: no horizontal page scroll

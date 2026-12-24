@@ -165,14 +165,14 @@ function wireFinancialsPage(){
   try{ if(localStorage.getItem("evercraftFinView")==="months") $("finPageView").value="months"; }catch(e){}
   ["finPageSearch","finPageStage","finPageShow","finPageSort","finPageView","finPageRange"].forEach(id=>$(id).addEventListener(id==="finPageSearch" ? "input" : "change",renderFinancialsPage));
   $("btnFinExport").addEventListener("click",()=>financialsByMonth() ? exportFinancialsMonthlyCsv() : exportFinancialsCsv());
-  $("btnMiscAdd").addEventListener("click",()=>{
+  for(const [id,kind] of [["btnMiscAdd",""],["btnReturnAdd","return"]]) $(id).addEventListener("click",()=>{
     // Shown "By month", so the new expense can be seen once it is saved.
     if(!financialsByMonth()){ $("finPageView").value="months"; renderFinancialsPage(); }
-    openMiscExpenseForm();
+    openMiscExpenseForm("","",kind);
   });
   $("finPageBody").addEventListener("click",e=>{
     const add=e.target.closest("[data-misc-add]"), edit=e.target.closest("[data-misc-edit]"), del=e.target.closest("[data-misc-delete]");
-    if(add){ openMiscExpenseForm("",add.dataset.miscAdd); return; }
+    if(add){ openMiscExpenseForm("",add.dataset.miscAdd,add.dataset.miscKind); return; }
     if(edit){ openMiscExpenseForm(edit.dataset.miscEdit); return; }
     if(del){ confirmDeleteMiscExpense(del.dataset.miscDelete); return; }
     const row=e.target.closest("[data-fin-open],[data-fin-project]");
@@ -187,14 +187,19 @@ function wireFinancialsPage(){
 
 /* ---------- Misc expenses ----------
    What the company spends in a month that belongs to no project (gas, insurance, phone, software…):
-   [{id, month:"YYYY-MM", description, amount, notes?, createdAt, updatedAt}]. They never change a
-   project's figures; "By month" subtracts them from the month's job profit. */
+   [{id, month:"YYYY-MM", description, amount, kind?:"return", notes?, createdAt, updatedAt}]. They never
+   change a project's figures; "By month" subtracts them from the month's job profit.
+   kind "return": money back (e.g. materials returned to the store), which adds to the net profit.
+   The amount itself is always positive. */
 
 const MISC_SUGGESTIONS = ["Gas","Insurance","Phone","Software","Advertising","Tools","Office","Rent","Vehicle","Bank fees","Accounting"];
+const RETURN_SUGGESTIONS = ["Home Depot","Lowe's","Sherwin-Williams","Dunn-Edwards"];
+const miscIsReturn = r=>r.kind==="return";
 
 function normalizeMiscExpense(r){
   const out={id:String((r && r.id) || uid("misc")), month:FIN_MONTH_RE.test(r && r.month) ? r.month : finMonthOf(r && r.createdAt) || localISODate().slice(0,7),
     description:finStr(r && r.description), amount:finMoney(r && r.amount)};
+  if(r && r.kind==="return") out.kind="return";
   finSet(out,"notes",finStr(r && r.notes));
   return finStamp(out,r || {});
 }
@@ -203,24 +208,26 @@ function loadMiscExpenses(){
   return (Array.isArray(list) ? list : []).filter(r=>r && typeof r==="object" && r.id).map(normalizeMiscExpense);
 }
 
-function openMiscExpenseForm(id, month){
+function openMiscExpenseForm(id, month, kind){
   const now=localISODate().slice(0,7);
-  const rec=id ? loadMiscExpenses().find(r=>r.id===id) : {id:uid("misc"), month:month || now, description:"", amount:""};
+  const rec=id ? loadMiscExpenses().find(r=>r.id===id) : {id:uid("misc"), month:month || now, description:"", amount:"", kind:kind || ""};
   if(!rec) return;
   // Next month to two years back, plus the record's own month if it is older.
   const months=[];
   for(let i=1;i>=-24;i--) months.push(finMonthAdd(now,i));
   if(!months.includes(rec.month)) months.push(rec.month);
   months.sort().reverse();
-  const used=loadMiscExpenses().map(r=>r.description).filter(Boolean);
-  const names=[...new Set([...used,...MISC_SUGGESTIONS])];
-  FIN_EDIT={type:"misc", id:rec.id, isNew:false};
-  $("finModalTitle").textContent=`${id ? "Edit" : "Add"} misc expense`;
-  $("finFormFields").innerHTML=`<p class="small">A company expense of the month that belongs to no project. Costs of a job are added in the project's own Financial Dashboard.</p>
+  const ret=miscIsReturn(rec);
+  const used=loadMiscExpenses().filter(r=>miscIsReturn(r)===ret).map(r=>r.description).filter(Boolean);
+  const names=[...new Set([...used,...(ret ? RETURN_SUGGESTIONS : MISC_SUGGESTIONS)])];
+  FIN_EDIT={type:"misc", id:rec.id, kind:rec.kind || "", isNew:false};
+  $("finModalTitle").textContent=`${id ? "Edit" : "Add"} ${ret ? "return" : "misc expense"}`;
+  $("finFormFields").innerHTML=`<p class="small">${ret ? "Money you got back this month, for example materials returned to the store. It adds to the month's net profit. If you already lowered the material cost in the project, do not enter it here too."
+    : "A company expense of the month that belongs to no project. Costs of a job are added in the project's own Financial Dashboard."}</p>
     <div class="form-grid two">
       <div class="field"><label for="miscMonth">Month *</label><select id="miscMonth">${months.map(m=>`<option value="${m}"${m===rec.month ? " selected" : ""}>${escapeHtml(finMonthLabel(m))}</option>`).join("")}</select></div>
-      <div class="field"><label for="miscAmount">Amount ($) *</label><input id="miscAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${rec.amount || ""}"></div>
-      <div class="field"><label for="miscDescription">What for *</label><input id="miscDescription" type="text" list="miscNames" autocomplete="off" placeholder="Gas, insurance, phone…" value="${escapeHtml(rec.description)}"></div>
+      <div class="field"><label for="miscAmount">${ret ? "Amount returned" : "Amount"} ($) *</label><input id="miscAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${rec.amount || ""}"></div>
+      <div class="field"><label for="miscDescription">${ret ? "Store / what was returned" : "What for"} *</label><input id="miscDescription" type="text" list="miscNames" autocomplete="off" placeholder="${ret ? "Home Depot, paint…" : "Gas, insurance, phone…"}" value="${escapeHtml(rec.description)}"></div>
       <div class="field"><label for="miscNotes">Notes</label><input id="miscNotes" type="text" autocomplete="off" value="${escapeHtml(rec.notes || "")}"></div>
     </div><datalist id="miscNames">${names.map(n=>`<option value="${escapeHtml(n)}">`).join("")}</datalist>`;
   $("finFormAttachments").innerHTML="";
@@ -235,41 +242,41 @@ function submitMiscExpense(){
   const stop=(msg,el)=>{ alert(msg); $(el).focus(); };
   const value=Number($("miscAmount").value);
   if(!(finMoney(value)>0)){ stop("Please enter an amount more than $0.","miscAmount"); return; }
-  if(!$("miscDescription").value.trim()){ stop("Please enter what the expense was for.","miscDescription"); return; }
+  if(!$("miscDescription").value.trim()){ stop(FIN_EDIT.kind==="return" ? "Please enter the store or what was returned." : "Please enter what the expense was for.","miscDescription"); return; }
   const list=loadMiscExpenses(), now=nowISO();
   const i=list.findIndex(r=>r.id===FIN_EDIT.id);
-  const rec=normalizeMiscExpense({id:FIN_EDIT.id, month:$("miscMonth").value, description:$("miscDescription").value, amount:value,
+  const rec=normalizeMiscExpense({id:FIN_EDIT.id, month:$("miscMonth").value, description:$("miscDescription").value, amount:value, kind:FIN_EDIT.kind,
     notes:$("miscNotes").value, createdAt:i>=0 ? list[i].createdAt : now, updatedAt:now});
-  if(i<0 && list.some(r=>r.month===rec.month && r.amount===rec.amount && r.description.toLowerCase()===rec.description.toLowerCase()) &&
-    !confirm("The same expense with the same amount is already in this month.\n\nAdd it anyway?")) return;
+  if(i<0 && list.some(r=>r.month===rec.month && miscIsReturn(r)===miscIsReturn(rec) && r.amount===rec.amount && r.description.toLowerCase()===rec.description.toLowerCase()) &&
+    !confirm("The same entry with the same amount is already in this month.\n\nAdd it anyway?")) return;
   if(i>=0) list[i]=rec; else list.push(rec);
   if(!writeStore(STORAGE_KEYS.miscExpenses,list)) return;
   FIN_EDIT=null;
   closeModal("finModal");
   renderFinancialsPage();
-  showToast(`Misc expense ${i>=0 ? "saved" : "added"}: ${finMonthLabel(rec.month)}.`);
+  showToast(`${miscIsReturn(rec) ? "Return" : "Misc expense"} ${i>=0 ? "saved" : "added"}: ${finMonthLabel(rec.month)}.`);
 }
 
 function confirmDeleteMiscExpense(id){
   const list=loadMiscExpenses(), r=list.find(x=>x.id===id);
   if(!r || (typeof cloudDeleteRefused==="function" && cloudDeleteRefused())) return false;
-  if(!confirm(`Delete this misc expense: "${r.description}", ${money(r.amount)}, ${finMonthLabel(r.month)}?`)) return false;
+  if(!confirm(`Delete this ${miscIsReturn(r) ? "return" : "misc expense"}: "${r.description}", ${money(r.amount)}, ${finMonthLabel(r.month)}?`)) return false;
   if(!writeStore(STORAGE_KEYS.miscExpenses,list.filter(x=>x.id!==id))) return false;
   renderFinancialsPage();
-  showToast("Misc expense deleted.");
+  showToast(`${miscIsReturn(r) ? "Return" : "Misc expense"} deleted.`);
   return true;
 }
 
-// Under the monthly table: the misc expenses of the months shown.
+// Under the monthly table: the misc expenses and returns of the months shown.
 function financialsMiscHtml(data, rows){
   const shown=rows.filter(r=>(data.misc[r.month] || []).length);
-  return `<section class="fin-card fin-month-projects fin-misc"><div class="fin-card-head"><h3>🧾 Misc expenses by month</h3><button type="button" class="btn btn-primary btn-sm" data-misc-add="">+ Add misc expense</button></div>
-    ${shown.length ? shown.map((r,i)=>{ const list=data.misc[r.month]; return `<details data-fin-month-misc="${r.month}"${i ? "" : " open"}><summary><b>${escapeHtml(finMonthLabel(r.month))}</b><span>${list.length} expense${list.length===1?"":"s"} · <b>${money(r.misc)}</b></span></summary>
+  return `<section class="fin-card fin-month-projects fin-misc"><div class="fin-card-head"><h3>🧾 Misc expenses and returns by month</h3><div class="btn-row"><button type="button" class="btn btn-primary btn-sm" data-misc-add="">+ Add misc expense</button><button type="button" class="btn btn-light btn-sm" data-misc-add="" data-misc-kind="return">↩ Add return</button></div></div>
+    ${shown.length ? shown.map((r,i)=>{ const list=data.misc[r.month]; return `<details data-fin-month-misc="${r.month}"${i ? "" : " open"}><summary><b>${escapeHtml(finMonthLabel(r.month))}</b><span>${[r.misc ? `Expenses <b>${money(r.misc)}</b>` : "", r.returns ? `Returns <b class="fin-good">+${money(r.returns)}</b>` : ""].filter(Boolean).join(" · ")}</span></summary>
       <div class="table-wrap"><table class="table responsive-table fin-table">
         <thead><tr><th>Expense</th><th>Notes</th><th class="num">Amount</th><th></th></tr></thead>
-        <tbody>${list.map(x=>`<tr><td data-label="Expense"><b>${escapeHtml(x.description || "—")}</b></td><td data-label="Notes">${escapeHtml(x.notes || "—")}</td><td data-label="Amount" class="num"><b>${money(x.amount)}</b></td>
+        <tbody>${list.map(x=>`<tr><td data-label="Expense"><b>${escapeHtml(x.description || "—")}</b>${miscIsReturn(x) ? ` <span class="fin-badge fin-save">↩ Return</span>` : ""}</td><td data-label="Notes">${escapeHtml(x.notes || "—")}</td><td data-label="Amount" class="num ${miscIsReturn(x) ? "fin-good" : ""}"><b>${miscIsReturn(x) ? "+" : ""}${money(x.amount)}</b></td>
           <td><div class="row-actions"><button type="button" class="btn btn-light btn-sm" data-misc-edit="${escapeHtml(x.id)}">Edit</button><button type="button" class="btn btn-light btn-sm fin-del" data-misc-delete="${escapeHtml(x.id)}" aria-label="Delete">✕</button></div></td></tr>`).join("")}</tbody>
-      </table></div></details>`; }).join("") : `<p class="small muted">No misc expenses in these months yet.</p>`}
+      </table></div></details>`; }).join("") : `<p class="small muted">No misc expenses or returns in these months yet.</p>`}
   </section>`;
 }
 
@@ -281,7 +288,8 @@ function financialsMiscHtml(data, rows){
      Invoiced         invoices dated that month (void invoices never count)
      Collected        client payments received that month (invoice payments, deposits, additional work)
      Costs incurred   materials, labor, basic / unexpected expenses and rework dated that month
-     Misc             company expenses entered for that month (no project); net profit = job profit − misc
+     Misc             company expenses entered for that month (no project); net profit = job profit − misc + returns
+     Returns          money back entered for that month (materials returned to the store)
      Jobs             projects of that month, with their revenue, costs and profit: a project whose
                       month was chosen in the CRM (card or project window) counts in that month,
                       whatever its stage; otherwise a completed project counts in the month it was
@@ -340,13 +348,13 @@ function financialsMonthly(){
     for(const a of loadActivity()){ if(!history.has(a.projectId)) history.set(a.projectId,[]); history.get(a.projectId).push(a); }
     const months={};
     const row=k=>months[k] || (months[k]={month:k, leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0,
-      collected:0, costs:0, misc:0, completed:0, revenue:0, completedCosts:0, profit:0});
+      collected:0, costs:0, misc:0, returns:0, completed:0, revenue:0, completedCosts:0, profit:0});
     const notes={completion:{manual:0, saved:0, history:0, scheduled:0, updated:0}, undatedCosts:0, undatedPayments:0, acceptedUnsigned:0};
     const jobs={}; // month → the projects counted there: [{p, total, revenue, profit, source}]
     const add=(month, field, v)=>{ if(month) row(month)[field]+=v; };
 
-    const misc={}; // month → its misc expenses
-    for(const x of loadMiscExpenses()){ add(x.month,"misc",x.amount); (misc[x.month] || (misc[x.month]=[])).push(x); }
+    const misc={}; // month → its misc expenses and returns
+    for(const x of loadMiscExpenses()){ add(x.month,miscIsReturn(x) ? "returns" : "misc",x.amount); (misc[x.month] || (misc[x.month]=[])).push(x); }
     projects.forEach(p=>add(finMonthOf(p.createdAt),"leads",1));
 
     // Estimates (not change orders): an offer with options once, dated by its first option.
@@ -430,18 +438,18 @@ function financialsMonthRows(data, range){
   if(range==="all" && keys.length) to=[...keys,now].sort().pop();
   const out=[];
   for(let k=to; k>=from; k=finMonthAdd(k,-1)){
-    const r=data.months[k] || {month:k, leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0, collected:0, costs:0, misc:0, completed:0, revenue:0, completedCosts:0, profit:0};
-    out.push({...r, net:round2(r.profit-r.misc), margin:r.revenue ? round2(r.profit/r.revenue*100) : null});
+    const r=data.months[k] || {month:k, leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0, collected:0, costs:0, misc:0, returns:0, completed:0, revenue:0, completedCosts:0, profit:0};
+    out.push({...r, net:round2(r.profit-r.misc+r.returns), margin:r.revenue ? round2(r.profit/r.revenue*100) : null});
     if(out.length>600) break;
   }
   return out;
 }
 
 function financialsMonthTotals(rows){
-  const t={leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0, collected:0, costs:0, misc:0, completed:0, revenue:0, completedCosts:0, profit:0};
+  const t={leads:0, estimates:0, estimatesAmount:0, signed:0, signedAmount:0, invoiced:0, collected:0, costs:0, misc:0, returns:0, completed:0, revenue:0, completedCosts:0, profit:0};
   for(const r of rows) for(const k of Object.keys(t)) t[k]+=r[k];
   for(const k of Object.keys(t)) t[k]=round2(t[k]);
-  t.net=round2(t.profit-t.misc);
+  t.net=round2(t.profit-t.misc+t.returns);
   t.margin=t.revenue ? round2(t.profit/t.revenue*100) : null;
   return t;
 }
@@ -464,7 +472,8 @@ function renderFinancialsMonthly(){
       <td data-label="Revenue (jobs)" class="num">${amt(r.revenue)}</td>
       <td data-label="Profit (jobs)" class="num ${sign(r.profit)}"><b>${money(r.profit)}</b></td>
       <td data-label="Margin" class="num">${finPct(r.margin)}</td>
-      <td data-label="Misc expenses" class="num">${amt(r.misc)}${r.month ? ` <button type="button" class="btn-link" data-misc-add="${r.month}" aria-label="Add misc expense for ${escapeHtml(finMonthLabel(r.month))}">+ Add</button>` : ""}</td>
+      <td data-label="Misc expenses" class="num">${amt(r.misc)}${r.month ? ` <button type="button" class="btn-link misc-add" data-misc-add="${r.month}" aria-label="Add misc expense for ${escapeHtml(finMonthLabel(r.month))}" title="Add">+<span> Add</span></button>` : ""}</td>
+      <td data-label="Returns" class="num">${amt(r.returns)}${r.month ? ` <button type="button" class="btn-link misc-add" data-misc-add="${r.month}" data-misc-kind="return" aria-label="Add return for ${escapeHtml(finMonthLabel(r.month))}" title="Add">+<span> Add</span></button>` : ""}</td>
       <td data-label="Net profit" class="num ${sign(r.net)}"><b>${money(r.net)}</b></td>`;
   const body=rows.map(r=>`<tr data-fin-month="${r.month}"><td data-label="Month"><b>${escapeHtml(finMonthLabel(r.month))}</b></td>${cells(r)}</tr>`).join("");
   const n=data.notes, c=n.completion;
@@ -482,7 +491,8 @@ function renderFinancialsMonthly(){
     finKpi("Costs incurred",money(t.costs),"Every project, by cost date","fin-kpi-main"),
     finKpi("Profit (jobs)",money(t.profit),`${t.completed} job${t.completed===1?"":"s"} · margin ${finPct(t.margin)}${best ? ` · best month ${finMonthLabel(best.month)}` : ""}`,`fin-kpi-main fin-kpi-${t.profit<0 ? "neg" : "pos"}`),
     finKpi("Misc expenses",money(t.misc),"Company expenses, no project"),
-    finKpi("Net profit",money(t.net),"Profit (jobs) − misc expenses",`fin-kpi-main fin-kpi-${t.net<0 ? "neg" : "pos"}`),
+    finKpi("Returns",money(t.returns),"Money back, e.g. from the store"),
+    finKpi("Net profit",money(t.net),"Profit (jobs) − misc expenses + returns",`fin-kpi-main fin-kpi-${t.net<0 ? "neg" : "pos"}`),
     finKpi("Signed",`${t.signed}`,money(t.signedAmount)),
     finKpi("Estimates",`${t.estimates}`,money(t.estimatesAmount)),
     finKpi("New leads",`${t.leads}`,rows.length ? `${round2(t.leads/rows.length).toLocaleString("en-US")} a month on average` : "")
@@ -491,14 +501,14 @@ function renderFinancialsMonthly(){
     <div class="fin fin-page fin-monthly">
       <div class="fin-kpis">${kpis}</div>
       <div class="table-wrap"><table class="table responsive-table fin-table fin-month-table">
-        <thead><tr><th>Month</th><th class="num">New leads</th><th class="num">Estimates</th><th class="num">Signed</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Costs incurred</th><th class="num">Jobs</th><th class="num">Revenue (jobs)</th><th class="num">Profit (jobs)</th><th class="num">Margin</th><th class="num">Misc expenses</th><th class="num">Net profit</th></tr></thead>
+        <thead><tr><th>Month</th><th class="num">New leads</th><th class="num">Estimates</th><th class="num">Signed</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Costs incurred</th><th class="num">Jobs</th><th class="num">Revenue (jobs)</th><th class="num">Profit (jobs)</th><th class="num">Margin</th><th class="num">Misc expenses</th><th class="num">Returns</th><th class="num">Net profit</th></tr></thead>
         <tbody>${body}</tbody>
         <tfoot><tr class="fin-page-total"><td data-label="Month"><b>Total (${rows.length} month${rows.length===1?"":"s"})</b></td>${cells(t)}</tr></tfoot>
       </table></div>
       ${financialsMiscHtml(data,rows)}
       ${financialsMonthProjectsHtml(data,rows)}
       ${notes.length ? `<div class="fin-month-notes small"><b>How some months were placed:</b><ul>${notes.map(x=>`<li>${escapeHtml(x)}</li>`).join("")}</ul></div>` : ""}
-      <p class="small">Months are in Pacific time. Collected, invoiced and costs follow the date of each payment, invoice and cost. A job's revenue, costs and profit all count in its month: the month chosen on its CRM card (📅 Month), else the month it was completed (Project Completed or Follow-up). Estimates count once per offer, at its highest option. Void invoices never count. Net profit is the profit of the month's jobs minus its misc expenses; Costs incurred are project costs only.</p>
+      <p class="small">Months are in Pacific time. Collected, invoiced and costs follow the date of each payment, invoice and cost. A job's revenue, costs and profit all count in its month: the month chosen on its CRM card (📅 Month), else the month it was completed (Project Completed or Follow-up). Estimates count once per offer, at its highest option. Void invoices never count. Net profit is the profit of the month's jobs minus its misc expenses plus its returns; Costs incurred are project costs only.</p>
     </div>`;
 }
 
@@ -526,9 +536,9 @@ function financialsMonthProjectsHtml(data, rows){
 
 function exportFinancialsMonthlyCsv(){
   const rows=financialsMonthRows(financialsMonthly(),$("finPageRange").value);
-  const head=["Month","New leads","Estimates","Estimates $","Signed","Signed $","Invoiced","Collected","Costs incurred","Jobs","Revenue (jobs)","Costs (jobs)","Profit (jobs)","Margin %","Misc expenses","Net profit"];
+  const head=["Month","New leads","Estimates","Estimates $","Signed","Signed $","Invoiced","Collected","Costs incurred","Jobs","Revenue (jobs)","Costs (jobs)","Profit (jobs)","Margin %","Misc expenses","Returns","Net profit"];
   const lines=[head.join(",")].concat(rows.map(r=>[r.month,r.leads,r.estimates,r.estimatesAmount,r.signed,r.signedAmount,r.invoiced,r.collected,r.costs,
-    r.completed,r.revenue,r.completedCosts,r.profit,r.margin===null ? "" : r.margin,r.misc,r.net].join(",")));
+    r.completed,r.revenue,r.completedCosts,r.profit,r.margin===null ? "" : r.margin,r.misc,r.returns,r.net].join(",")));
   const blob=new Blob(["﻿"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);

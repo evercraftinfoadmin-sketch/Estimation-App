@@ -590,11 +590,11 @@ const remote=(e,lid)=>table(e).find(r=>r.legacy_id===lid);
 
   // 16. misc expenses of a month are shared
   {
-    await A.evaluate(()=>writeStore(STORAGE_KEYS.miscExpenses,[normalizeMiscExpense({id:'misc-t1',month:'2026-11',description:'Gas',amount:75.5})]));
+    await A.evaluate(()=>writeStore(STORAGE_KEYS.miscExpenses,[normalizeMiscExpense({id:'misc-t1',month:'2026-11',description:'Gas',amount:75.5,kind:'return'})]));
     await sync(A); await sync(B);
     const r=table('MiscExpense');
     ok(r.length===1 && r[0].amount===75.5 && r[0].month==='2026-11','16: a misc expense is saved in the shared CRM');
-    ok(await B.evaluate(()=>{ const l=loadMiscExpenses(); return l.length===1 && l[0].amount===75.5 && l[0].description==='Gas'; }),'16: another computer gets it');
+    ok(await B.evaluate(()=>{ const l=loadMiscExpenses(); return l.length===1 && l[0].amount===75.5 && l[0].description==='Gas' && l[0].kind==='return'; }),'16: another computer gets it, still marked as a return');
   }
 
   // 14. app still works with cloud on
