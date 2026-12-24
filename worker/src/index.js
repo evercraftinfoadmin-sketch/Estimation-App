@@ -36,7 +36,14 @@ export default {
     try {
       return await route(request, env);
     } catch (e) {
-      return json({ error: "The mail service had a problem. Try again." }, 500, corsHeaders(request, env));
+      const limit = /limit exceeded/i.test(String(e && e.message));
+      console.error("request failed", new URL(request.url).pathname.split("/")[1], String(e && e.message));
+      // A client who opened a signing link sees a page, not code.
+      if (request.method === "GET" && new URL(request.url).pathname.startsWith("/s/")) {
+        return html("<h2>This page is not available right now</h2><p>Your document is safe. Please open the link again later today, or contact us.</p>", 503);
+      }
+      return json({ error: limit ? "The signing and email service reached Cloudflare's daily limit. It works again after midnight UTC (4 PM in Los Angeles, 5 PM in summer)."
+        : "The mail service had a problem. Try again." }, limit ? 503 : 500, corsHeaders(request, env));
     }
   }
 };

@@ -49,3 +49,11 @@ The CRM's **Send** window emails estimates and invoices (with the PDF attached) 
 - **Stop sending from the CRM:** set `mailServiceUrl` to `""`, or remove the app's access in the
   Google account (*Security → Third-party connections*).
 - Status: `https://evercraft-mail.<your-subdomain>.workers.dev/status`.
+
+## Cloudflare's daily limit
+
+The free plan allows 100,000 storage (KV) reads a day, reset at midnight UTC (4 PM in Los Angeles, 5 PM in
+summer). When it is used up, everything that needs storage stops until then: signing pages, signed PDFs,
+email and the calendar. The CRM checks for new signatures once a minute while its tab is visible; that check
+is one read (the `sigdone:<app id>` record lists the documents signed or withdrawn lately). A full check, one read per waiting
+document, runs twice a day per browser and with **Signatures → Check now**.

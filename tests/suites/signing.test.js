@@ -102,6 +102,19 @@ const SIG_PNG='data:image/png;base64,'+Buffer.from('\x89PNG\r\n\x1a\nfake','lati
   fs.writeFileSync(OUT+'/signed-work-authorization.pdf',pdf);
   await card().screenshot({path:OUT+'/sign-card.png'});
 
+  // Signatures page: the buttons on the right
+  await p.click('#mainNav [data-page=signatures]');
+  const doneRow=p.locator('#signBody tr',{hasText:'signed ✓'}).first(), waitRow=p.locator('#signBody tr',{hasText:'waiting'}).first();
+  const dlPage=p.waitForEvent('download',{timeout:30000});
+  await doneRow.getByText('Download signed PDF').click();
+  ok((await dlPage).suggestedFilename().endsWith('- signed.pdf') && await doneRow.getByText('Download signed PDF').isEnabled(),'Signatures page: Download signed PDF');
+  await p.evaluate(()=>{ window.__copied=''; copyText=async t=>{ window.__copied=t; return true; }; });
+  await waitRow.getByText('Copy link').click(); await p.waitForTimeout(150);
+  const link=await waitRow.getByText('Open signing page').getAttribute('href');
+  ok(link.includes('/s/token') && await p.evaluate(()=>window.__copied)===link && (await p.innerText('.toast')).includes('link copied'),'Signatures page: Copy link copies the signing link; Open signing page opens the same link');
+  ok(await doneRow.getByText('View online').getAttribute('target')==='_blank','Signatures page: View online opens in a new tab');
+  await p.click('#mainNav [data-page=crm]');
+
   // invoice email with the Certificate of Completion (CRM sends email itself)
   await p.evaluate(()=>{ window.EVERCRAFT_CONFIG.mailServiceUrl='https://mail.test.invalid'; });
   await card().locator('[data-action=to-completed]').click(); await p.waitForTimeout(200);

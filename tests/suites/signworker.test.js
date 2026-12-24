@@ -44,7 +44,7 @@ global.fetch=async(url,opts={})=>{
   ok(!JSON.stringify(stored).includes(token) && c.id!==token,'the link token itself is not stored (only its fingerprint)');
 
   // status for the CRM
-  r=await team('/sign/status',{ids:[c.id,'0'.repeat(64)]}); let j=await r.json();
+  r=await team('/sign/status',{full:true,ids:[c.id,'0'.repeat(64)]}); let j=await r.json();
   ok(j.items.length===1 && j.items[0].status==='pending' && j.items[0].type==='work_authorization','status: pending');
 
   // the signing page in a real browser
@@ -110,7 +110,7 @@ global.fetch=async(url,opts={})=>{
   const O=[]; for(const n of [1,2,3,4,5]) O.push(await opt('Option '+n));
   const ids=O.map(o=>o.id);
   const signOpt=o=>call('/s/'+o.url.split('/s/')[1],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Ann Lee',agree:true,signature:rec.signature})});
-  const stat=async()=>Object.fromEntries((await (await team('/sign/status',{ids})).json()).items.map(i=>[i.option,i]));
+  const stat=async()=>Object.fromEntries((await (await team('/sign/status',{ids,full:true})).json()).items.map(i=>[i.option,i]));
   let st=await stat();
   ok(Object.values(st).every(i=>i.group==='grp-offer-1' && i.status==='pending') && Object.keys(st).join()==='Option 1,Option 2,Option 3,Option 4,Option 5','5 options are stored as one offer (group and option name), all waiting');
   r=await signOpt(O[0]); st=await stat();
@@ -127,7 +127,27 @@ global.fetch=async(url,opts={})=>{
   r=await team('/sign/cancel',{id:O[4].id});
   ok(r.status===200 && (await stat())['Option 2'].status==='pending','the company can still withdraw one option without touching the others');
   r=await team('/sign/create',{...DOC,group:'bad group!',option:'Option A'}); j=await r.json();
-  ok(r.status===200 && !(await (await team('/sign/status',{ids:[j.id]})).json()).items[0].group,'an invalid group name is ignored (a normal single document)');
+  ok(r.status===200 && !(await (await team('/sign/status',{ids:[j.id],full:true})).json()).items[0].group,'an invalid group name is ignored (a normal single document)');
+
+  // the regular check: one storage read however many documents wait (the daily KV limit was used up)
+  const realGet=E.MAIL_KV.get; let reads=0;
+  E.MAIL_KV.get=k=>{ reads++; return realGet(k); };
+  j=await (await team('/sign/status',{ids:[...ids,...Array.from({length:100},(_,i)=>String(i).padStart(64,'0'))]})).json();
+  ok(reads===1,'regular status check of 105 documents: one storage read ('+reads+')');
+  ok(j.items.map(i=>i.option+':'+i.status).sort().join()==='Option 1:signed,Option 3:signed,Option 5:cancelled','regular check: answers the documents signed or withdrawn');
+  j=await (await team('/sign/status',{ids:[O[1].id]})).json();
+  ok(j.items.length===0,'regular check: nothing about a document still waiting');
+  await E.MAIL_KV.delete('sigdone:'+PROD);
+  j=await (await team('/sign/status',{ids,full:true})).json();
+  ok(j.items.length===5 && j.items.filter(i=>i.status==='signed').length===2,'full check finds documents signed before the list existed');
+  // storage over its daily limit (the service logs it; the runner reads the last line of output)
+  const logError=console.error; console.error=()=>{};
+  E.MAIL_KV.get=async()=>{ throw new Error('KV get() limit exceeded for the day.'); };
+  r=await team('/sign/get',{id:c.id}); j=await r.json();
+  ok(r.status===503 && j.error.includes('daily limit') && r.headers.get('Access-Control-Allow-Origin')===ORIGIN,'storage limit reached: the CRM is told why');
+  r=await call('/s/'+token);
+  ok(r.status===503 && (r.headers.get('Content-Type')||'').includes('text/html') && (await r.text()).includes('not available right now'),'storage limit reached: the client sees a page, not code');
+  E.MAIL_KV.get=realGet; console.error=logError;
 
   ok(cspErrors.every(e=>/Content Security Policy|Refused/i.test(e)),'no page errors besides blocked content '+JSON.stringify(cspErrors).slice(0,200));
 
