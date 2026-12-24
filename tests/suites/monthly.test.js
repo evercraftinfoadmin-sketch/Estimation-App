@@ -148,7 +148,7 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#btnFinExport')]);
   const csv = fs.readFileSync(await dl.path(), 'utf8').replace(/^﻿/, '').split('\r\n');
   ok(dl.suggestedFilename().startsWith('financials-monthly-') && csv[0].startsWith('Month,New leads,Estimates'), 'CSV: "By month" exports the monthly table');
-  ok(csv.includes(`${M1},1,1,5000,0,0,10000,5000,2500,1,10000,3000,7000,70`), 'CSV: last month\'s row has every figure');
+  ok(csv.includes(`${M1},1,1,5000,0,0,10000,5000,2500,1,10000,3000,7000,70,0,7000`), 'CSV: last month\'s row has every figure');
   ok(csv.length === 4, 'CSV: one line per month shown, plus the header');
 
   // remembered after a reload; "By project" still works
@@ -162,11 +162,40 @@ const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') 
   const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('#btnFinExport')]);
   ok(!dl2.suggestedFilename().startsWith('financials-monthly-'), 'CSV: "By project" still exports the project table');
 
+  // ---------- Misc expenses ----------
+  await p.click('#btnMiscAdd');
+  ok(await p.inputValue('#finPageView') === 'months' && await p.inputValue('#miscMonth') === M0, 'misc: + Misc expense switches to "By month"; this month is preselected');
+  await p.click('#finFormSave');
+  ok(await p.isVisible('#miscAmount'), 'misc: an amount is required');
+  await p.fill('#miscAmount', '120.50'); await p.fill('#miscDescription', 'Gas'); await p.fill('#miscNotes', 'van <b>1</b>'); await p.click('#finFormSave');
+  await p.locator(`[data-fin-month="${M1}"] [data-misc-add]`).click();
+  ok(await p.inputValue('#miscMonth') === M1, 'misc: + Add in a row uses that month');
+  await p.fill('#miscAmount', '1000'); await p.fill('#miscDescription', 'Insurance'); await p.click('#finFormSave');
+  const mm = () => p.evaluate(() => { const d = financialsMonthly(), rows = financialsMonthRows(d, 'all'); return Object.fromEntries(rows.map(r => [r.month, [r.misc, r.net, r.profit, r.costs]])); });
+  let mi = await mm();
+  ok(JSON.stringify(mi[M1]) === JSON.stringify([1000, 6000, 7000, 2500]) && JSON.stringify(mi[M0]) === JSON.stringify([120.5, 3879.5, 4000, 1000]), 'misc: net profit = job profit − misc, month by month; project costs do not change');
+  ok((await rowText(M1)).includes('$6,000.00') && (await p.locator('.fin-monthly .fin-kpis').innerText()).includes('$1,120.50'), 'misc: shown in the month row and the cards');
+  ok((await p.locator(`[data-fin-month-misc="${M0}"]`).innerText()).includes('van <b>1</b>'), 'misc: listed under its month, text shown as typed');
+  await p.locator(`[data-fin-month-misc="${M0}"] [data-misc-edit]`).click();
+  await p.selectOption('#miscMonth', M1); await p.fill('#miscAmount', '200'); await p.click('#finFormSave');
+  mi = await mm();
+  ok(mi[M0][0] === 0 && mi[M1][0] === 1200, 'misc: editing moves it to another month');
+  await p.waitForTimeout(300);
+  await p.reload();
+  await p.waitForFunction(() => typeof loadProjects === 'function' && (typeof CLOUD === 'undefined' || CLOUD.state !== 'syncing'));
+  await p.click('#mainNav [data-page=financials]');
+  ok((await mm())[M1][0] === 1200, 'misc: kept after a reload');
+  await p.locator(`[data-fin-month-misc="${M1}"] [data-misc-delete]`).first().click();
+  ok(await p.evaluate(() => loadMiscExpenses().length) === 1, 'misc: delete');
+  await p.setViewportSize({ width: 1500, height: 1200 });
+  await p.screenshot({ path: require('path').join(__dirname, '..', 'output', 'misc-desktop.png') });
+
   // phone width: no horizontal page scroll
   await p.selectOption('#finPageView', 'months');
   await p.setViewportSize({ width: 390, height: 900 });
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'phone: the monthly view fits the screen width');
 
+  await p.screenshot({ path: require('path').join(__dirname, '..', 'output', 'misc-phone.png'), fullPage: true });
   ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await b.close();
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -58,11 +58,12 @@ const CLOUD_LISTS = [
     "followUpDate","followUpType","followUpNotes","followUpCompleted","createdAt","updatedAt"]},
   {key:STORAGE_KEYS.invoices, entity:"Invoice", fields:["invoiceNumber","date","dueDate","estimateId","estimateNumber","crmProjectId",
     "clientName","clientEmail","clientPhone","address","items","markup","taxRate","taxMode","subtotal","markupAmount","taxAmount",
-    "total","payments","paid","balance","status","clientMessage","createdAt","updatedAt"]}
+    "total","payments","paid","balance","status","clientMessage","createdAt","updatedAt"]},
+  {key:STORAGE_KEYS.miscExpenses, entity:"MiscExpense", optional:true, fields:["month","description","amount","notes","createdAt","updatedAt"]}
 ];
 const CLOUD_NUMBER_FIELDS = new Set(["addressLatitude","addressLongitude","defaultPrice","drywallTotal","stuccoTotal","paintingTotal",
   "otherTotal","subtotal","markup","markupAmount","taxRate","taxAmount","customerTotal","estimateTotal","salesTax",
-  "total","paid","balance"]);
+  "total","paid","balance","amount"]);
 // Shared business settings. The Google Maps key and the local estimate counter are never uploaded.
 const CLOUD_SETTINGS_FIELDS = ["companyName","companyEmail","companyPhone","companyAddress","licenseNumber",
   "markup","salesTax","taxMode","estimateFooter","terms"];
@@ -144,7 +145,8 @@ const CLOUD_NORMALIZE = {
   CrmProject:r=>normalizeProject(r),
   Client:r=>normalizeClient(r),
   Property:r=>normalizeProperty(r),
-  Invoice:r=>normalizeInvoice(r)
+  Invoice:r=>normalizeInvoice(r),
+  MiscExpense:r=>normalizeMiscExpense(r)
 };
 function cloudRecordHash(def, rec){
   let r=rec;

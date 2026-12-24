@@ -410,6 +410,57 @@ let pass=0,fail=0; const ok=(c,m)=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL
   await p.setViewportSize({width:1360,height:1300});
   await p.screenshot({path:path.join(__dirname,'..','output','financials-desktop.png')});
 
+  // ---------- Figures typed by hand (click the number) ----------
+  // The job: contract $10,000 + additional $2,400; see the top of the file for its records.
+  await p.evaluate(()=>{ showPage('crm'); const x=loadProjects().find(y=>y.clientName==='TEST Finance Client'); openProjectModal(x.id); showProjectTab('finance'); });
+  const S=()=>p.evaluate(()=>{ const s=financeSummary(getProject(EDITING_PROJECT_ID)); return {rev:s.totalRevenue,contract:s.originalContract,add:s.approvedAdditional,costs:s.costs,total:s.totalCosts,net:s.netProfit,rec:s.recorded,paid:s.paidExpenses,unpaid:s.unpaidExpenses,payroll:s.unpaidPayroll}; });
+  const r2=v=>Math.round(v*100)/100;
+  const type=async(key,v)=>{ await p.click(`[data-fin-total=${key}]`); await p.fill('#finTotalValue',String(v)); await p.click('#finFormSave'); };
+  const s0=await S();
+  const recsBefore=await p.evaluate(()=>JSON.stringify([getProject(EDITING_PROJECT_ID).materials,getProject(EDITING_PROJECT_ID).finance.labor]));
+  ok(await p.locator('.fin-kpi-edit').count()===8,'8 figures can be clicked and changed; the calculated ones cannot');
+  await p.click('[data-fin-total=materials]');
+  ok(await p.inputValue('#finTotalValue')===String(s0.costs.materials),'click a figure: a form with its current amount');
+  await p.fill('#finTotalValue','1234.56'); await p.keyboard.press('Enter');
+  let s1=await S();
+  ok(s1.costs.materials===1234.56 && s1.total===r2(s0.total-s0.costs.materials+1234.56) && s1.net===r2(s1.rev-s1.total),'typed materials total: costs and net profit follow');
+  ok(await kpi('Total Material Costs')==='$1,234.56' && (await kpiBox('Total Material Costs').innerText()).includes('Set by hand'),'the card shows the typed total, marked "Set by hand"');
+  await type('labor',0);
+  s1=await S();
+  ok(s1.costs.labor===0 && s1.payroll===0 && r2(s1.paid+s1.unpaid)===s1.total,'0 is accepted; unpaid payroll is never more than the total');
+  ok(await p.evaluate(()=>JSON.stringify([getProject(EDITING_PROJECT_ID).materials,getProject(EDITING_PROJECT_ID).finance.labor]))===recsBefore,'the records are kept as they were');
+  await type('contract',9000);
+  await type('additional',500);
+  await type('revenue',12000);
+  s1=await S();
+  ok(s1.rev===12000 && s1.contract===11500 && s1.add===500,'typed revenue: the contract value changes to match');
+  ok(await p.evaluate(()=>{ const x=getProject(EDITING_PROJECT_ID); return baseContractTotal(getEstimate(x.estimateId)); })===10000,'the estimate itself does not change');
+  ok(await p.evaluate(()=>{ const x=getProject(EDITING_PROJECT_ID); return financeCardLine(x).includes(money(financeSummary(x).netProfit)); }),'the CRM card shows the same profit');
+  dialogs.length=0;
+  await p.click('[data-fin-total=basic]'); await p.fill('#finTotalValue','-5'); await p.click('#finFormSave');
+  await p.fill('#finTotalValue',''); await p.click('#finFormSave');
+  ok(dialogs.length===2 && await p.isVisible('#finTotalValue'),'negative and empty amounts are refused');
+  await p.click('#finModal [data-fin-close] >> nth=0');
+  dialogs.length=0;
+  await type('revenue',100);
+  ok(dialogs.length===1 && dialogs[0].includes('cannot be less'),'revenue below the additional work is refused');
+  await p.click('#finModal [data-fin-close] >> nth=0');
+  await type('unexpected',0); await type('rework',0); await type('basic',0);
+  const mon=await p.evaluate(()=>{ const all=Object.values(financialsMonthly().months).reduce((t,m)=>t+m.costs,0); const sum=loadProjects().reduce((t,x)=>t+financeSummary(x).totalCosts,0); return [all,sum]; });
+  ok(Math.abs(mon[0]-mon[1])<0.05,'By month: costs add up to the same total');
+  await p.reload();
+  await p.evaluate(()=>{ const x=loadProjects().find(y=>y.clientName==='TEST Finance Client'); openProjectModal(x.id); showProjectTab('finance'); });
+  ok((await S()).costs.materials===1234.56 && (await S()).costs.labor===0,'typed totals are kept after a reload');
+  for(const k of ['contract','additional','materials','labor','basic','unexpected','rework']){ await p.click(`[data-fin-total=${k}]`); await p.click('[data-fin-total-reset]'); }
+  ok(JSON.stringify(await S())===JSON.stringify(s0) && await p.evaluate(()=>!('overrides' in getProject(EDITING_PROJECT_ID).finance)),'"Use the records total" brings every figure back');
+  await p.evaluate(()=>{ closeModal('projectModal'); const x=loadProjects().find(y=>y.clientName==='TEST Empty Lead'); openProjectModal(x.id); showProjectTab('finance'); });
+  await type('revenue',7000);
+  ok((await S()).rev===7000 && await p.evaluate(()=>getProject(EDITING_PROJECT_ID).finance.contractValue)===7000,'a job without an estimate: the typed value is its contract value');
+  await type('materials',300);
+  await p.setViewportSize({width:390,height:844});
+  await p.screenshot({path:path.join(__dirname,'..','output','finance-byhand-phone.png')});
+  await p.setViewportSize({width:1360,height:1300});
+
   ok(errs.length===0,'no page errors'+(errs.length?': '+errs.join(' | '):''));
   await b.close();
   console.log(`\n${pass} passed, ${fail} failed`);

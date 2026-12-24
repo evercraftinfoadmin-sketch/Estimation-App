@@ -12,6 +12,8 @@ const STORAGE_BASE_KEYS = {
   // Clients and their properties (js/clients.js)
   clients: "evercraftClients",
   properties: "evercraftProperties",
+  // Company expenses of a month that belong to no project (js/financials.js)
+  miscExpenses: "evercraftMiscExpenses",
   // Lead activity history (js/activity.js): append-only events
   activity: "evercraftActivity"
 };
