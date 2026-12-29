@@ -6,6 +6,8 @@
 //   POST /sign/cancel   (CRM team)  withdraw a document that is not signed yet
 //   GET  /s/<token>     (client)    the signing page (or the signed copy)
 //   POST /s/<token>     (client)    sign: typed name, drawn signature, consent
+//                                   or {viewed:true}: the page was opened (sent by the page's script,
+//                                   so mail scanners and link previews that do not run it do not count)
 //
 // Options: several estimates sent together (Option A, B, C …) share a group, for labels only. Each
 // option is signed on its own: the client may sign one, several or all of them, at any time, and
@@ -47,8 +49,8 @@ async function load(env, id) {
   try { return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
 }
 const save = (env, rec) => env.MAIL_KV.put("sig:" + rec.id, JSON.stringify(rec));
-const summary = r => ({ id: r.id, type: r.type, title: r.title, status: r.status, createdAt: r.createdAt, signedAt: r.signedAt || "", signerName: r.signerName || "", cancelledAt: r.cancelledAt || "", group: r.group || "", option: r.option || "", chosenOption: r.chosenOption || "" });
-// Documents signed or withdrawn lately, in ONE record per app. The CRM asks for news every minute with
+const summary = r => ({ id: r.id, type: r.type, title: r.title, status: r.status, createdAt: r.createdAt, viewedAt: r.viewedAt || "", signedAt: r.signedAt || "", signerName: r.signerName || "", cancelledAt: r.cancelledAt || "", group: r.group || "", option: r.option || "", chosenOption: r.chosenOption || "" });
+// Documents viewed, signed or withdrawn lately, in ONE record per app. The CRM asks for news every minute with
 // all its waiting documents; reading each of them used up Cloudflare's daily KV reads (100,000 on the
 // free plan), and then nothing that needs storage worked: signing pages, signed PDFs, email.
 const doneKey = appId => `sigdone:${appId}`;
@@ -149,6 +151,15 @@ async function clientSign(request, rec, token, env, url, h) {
   if (rec.status !== "pending") return reply({ error: "This document was withdrawn. Contact us for a new link." }, 410);
   let b;
   try { b = await request.json(); } catch (e) { return reply({ error: "Bad request." }, 400); }
+  // The client opened the document: recorded once (two storage writes per document, not per visit).
+  if (b && b.viewed === true) {
+    if (!rec.viewedAt) {
+      rec.viewedAt = new Date().toISOString();
+      await save(env, rec);
+      await addDone(env, rec);
+    }
+    return reply({ ok: true, viewedAt: rec.viewedAt });
+  }
   const name = String(b.name || "").replace(/\s+/g, " ").trim();
   const sig = String(b.signature || "");
   if (name.length < 2 || name.length > 100) return reply({ error: "Type your full name." }, 400);
@@ -172,8 +183,12 @@ async function clientSign(request, rec, token, env, url, h) {
   try {
     const saved = JSON.parse((await env.MAIL_KV.get("gmail")) || "null");
     if (saved && saved.email) {
-      await h.gmailSend(env, { to: saved.email, subject: `Signed: ${rec.title} - ${rec.clientName || name}`,
-        text: `${name} signed "${rec.title}" on ${when}.\n\nSigned copy: ${link}\n\nThe CRM shows it as signed and can download the signed PDF.` });
+      // The company mailbox, and the team member who sent the document (the responsible manager).
+      const sender = String(rec.createdBy || "").trim();
+      const notice = { subject: `Signed: ${rec.title} - ${rec.clientName || name}`,
+        text: `${name} signed "${rec.title}" on ${when}.\n\nSigned copy: ${link}\n\nThe CRM shows it as signed and can download the signed PDF.` };
+      await h.gmailSend(env, { to: saved.email, ...notice });
+      if (h.EMAIL_RE.test(sender) && sender.toLowerCase() !== String(saved.email).toLowerCase()) await h.gmailSend(env, { to: sender, ...notice });
       if (rec.clientEmail) {
         await h.gmailSend(env, { to: rec.clientEmail, subject: `Your signed copy: ${rec.title}`,
           text: `Hello ${name},\n\nThank you for signing "${rec.title}" on ${when}.\nYou can view, print or save your signed copy here:\n${link}\n\nBest regards,\n${rec.company || env.SENDER_NAME || ""}` });
@@ -255,6 +270,7 @@ ${css}
       .catch(function(){msg.textContent="Not signed: no connection. Try again.";check();});
   };
   size();window.addEventListener("resize",function(){if(!drawn)size();});
+  ${rec.viewedAt ? "" : `fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({viewed:true})}).catch(function(){});`}
 })();
 </script>`, rec.css);
 }

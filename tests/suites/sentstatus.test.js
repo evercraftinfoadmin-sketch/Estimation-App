@@ -100,7 +100,7 @@ const CONFIG={ base44AppId:TEST_APP_ID, base44AppBaseUrl:'https://preview--ci-te
   const es=await p.evaluate(id=>getEstimate(id),s);
   ok(es.status==='sent' && es.sentVia==='signature request','after the signature request is sent the estimate is Sent');
   if(await p.isVisible('#sendMailModal')) await p.click('[data-close=sendMailModal]');
-  ok(await (await rowSelect(s)).inputValue()==='sent' && (await p.locator(`#estimatesBody tr[data-id="${s}"]`).innerText()).includes('waiting'),'the list shows Sent together with "Signature: waiting"');
+  ok(await (await rowSelect(s)).inputValue()==='sent' && (await p.locator(`#estimatesBody tr[data-id="${s}"]`).innerText()).includes('not opened yet'),'the list shows Sent together with the signing request (sent, not opened yet)');
 
   // 6. re-sending a signed (Accepted) estimate keeps its status
   await p.evaluate(id=>setEstimateStatus(id,'accepted'),s);

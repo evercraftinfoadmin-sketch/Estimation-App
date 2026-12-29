@@ -680,6 +680,8 @@ async function cloudSyncOnce(){
     setCloudState("synced", notes.join(" · "));
     // One-time repair of sent estimates still at Draft (estimates.js); its save is uploaded next.
     if(typeof backfillSentEstimates==="function" && backfillSentEstimates()) changed=true;
+    // One-time repair of estimates the client signed that are still Draft / Sent (signing.js).
+    if(typeof backfillSignedEstimates==="function" && backfillSignedEstimates()) changed=true;
     if(conflicts) showToast("Some records were changed by someone else: their version was kept (your copy is saved).");
   }catch(err){
     if(CLOUD.suspended) return;

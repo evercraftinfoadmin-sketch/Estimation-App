@@ -963,7 +963,7 @@ function renderSavedEstimates(){
         <select data-action="status" aria-label="Status" class="status-select status-${e.status}">
           ${ESTIMATE_STATUSES.map(s=>`<option value="${s}" ${s===e.status?"selected":""}>${capitalize(s)}</option>`).join("")}
         </select>
-        ${estimateSignBadgeHtml(e)}
+        ${estimateDocStatusHtml(e)}
       </td>
       <td data-label="Total" class="nowrap"><b>${money(e.customerTotal)}</b></td>
       <td data-label="Updated" class="small nowrap">${escapeHtml(formatDateTime(e.updatedAt))}</td>

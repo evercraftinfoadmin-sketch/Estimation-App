@@ -19,7 +19,7 @@
 
 const ACTIVITY_KINDS = {
   created:"🆕", deleted:"🗑", customer:"👤", status:"🔀", notes:"📝", assigned:"👷", schedule:"📅",
-  estimate:"📄", email:"✉️", signature_sent:"✍️", signed:"✅", signature_withdrawn:"↩️",
+  estimate:"📄", email:"✉️", signature_sent:"✍️", viewed:"👁", signed:"✅", signature_withdrawn:"↩️",
   invoice:"🧾", payment:"💵", paid:"💰", task:"☑️", followup:"🔔", other:"•"
 };
 const ACTIVITY_PAGE_SIZE = 50;
@@ -110,6 +110,10 @@ function signatureEvents(projectId, docLabel, prevList, nextList){
     const before=prevById.get(s.id);
     if(!before) out.push({id:`act-sig-${s.id}-sent`, projectId, kind:"signature_sent", title:`${docLabel} sent for signature`,
       details:s.sentTo ? `Signing link for ${s.sentTo}` : "", at:s.createdAt || ""});
+    if(s.viewedAt && (!before || !before.viewedAt)){
+      out.push({id:`act-sig-${s.id}-viewed`, projectId, kind:"viewed", title:`${docLabel} opened by the client`,
+        at:s.viewedAt, actor:"Client"});
+    }
     if(s.status==="signed" && (!before || before.status!=="signed")){
       out.push({id:`act-sig-${s.id}-signed`, projectId, kind:"signed", title:`${docLabel} signed by the client`,
         details:[s.signerName && `Signed by ${s.signerName}`, s.chosenOption && `Option chosen: ${s.chosenOption}`].filter(Boolean).join(" · "),
@@ -309,12 +313,13 @@ function leadStatusSummary(p){
   const signedEst=ests.map(e=>({e,s:latestSignature(e.signatures,"estimate")})).filter(x=>x.s && x.s.status==="signed");
   if(signedEst.length) chips.push(["ok",`Estimate signed ✓ ${signedEst.map(x=>x.e.optionGroup && x.e.optionLabel ? x.e.optionLabel : x.e.estimateNumber).join(", ")} · ${formatDate((signedEst[0].s.signedAt || "").slice(0,10)) || ""}`.replace(/ · $/,"")]);
   else if(ests.some(e=>e.status==="accepted")) chips.push(["ok","Estimate accepted ✓"]);
+  else if(ests.some(e=>{ const s=latestSignature(e.signatures,"estimate"); return s && s.viewedAt; })) chips.push(["wait","Estimate viewed by the client, not signed yet"]);
   else if(ests.some(e=>latestSignature(e.signatures,"estimate"))) chips.push(["wait","Estimate sent for signature, not signed yet"]);
   else if(ests.some(e=>e.status==="sent")) chips.push(["wait","Estimate sent, not signed yet"]);
   else chips.push(["none",ests.length ? "Estimate not sent yet" : "No estimate yet"]);
   const wa=latestSignature(p.signatures,"work_authorization");
   chips.push(wa && wa.status==="signed" ? ["ok",`Contract (Work Authorization) signed ✓ ${formatDate((wa.signedAt || "").slice(0,10))}`.trim()]
-    : wa ? ["wait","Contract (Work Authorization) sent, not signed yet"] : ["none","Contract (Work Authorization) not sent"]);
+    : wa ? ["wait",`Contract (Work Authorization) ${wa.viewedAt ? "viewed by the client" : "sent"}, not signed yet`] : ["none","Contract (Work Authorization) not sent"]);
   const invs=invoicesForProject(p.id).map(computeInvoice);
   if(invs.length){
     const total=round2(invs.reduce((s,i)=>s+i.total,0)), paid=round2(invs.reduce((s,i)=>s+i.paid,0));
@@ -443,6 +448,7 @@ function leadCardHtml(p){
       </div>
     </div>
     ${leadStatusSummary(p)}
+    ${projectDocumentsHtml(p)}
     <div class="lead-rows">
       ${row("Phone",p.clientPhone ? `<a href="tel:${escapeHtml(p.clientPhone.replace(/[^\d+]/g,""))}">${escapeHtml(p.clientPhone)}</a>` : "")}
       ${row("Email",p.clientEmail ? `<a href="mailto:${escapeHtml(p.clientEmail)}">${escapeHtml(p.clientEmail)}</a>` : "")}
@@ -491,7 +497,7 @@ function renderProjectHistory(projectId, showAll){
   $("pmShare").hidden=!projectId;
   if(!projectId){ box.innerHTML=""; return; }
   const p=getProject(projectId);
-  box.innerHTML=(p ? leadStatusSummary(p) : "")+activityHistoryHtml(projectId,showAll);
+  box.innerHTML=(p ? leadStatusSummary(p)+projectDocumentsHtml(p) : "")+activityHistoryHtml(projectId,showAll);
 }
 
 function wireActivityEvents(){

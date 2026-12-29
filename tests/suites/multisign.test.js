@@ -86,7 +86,7 @@ const CONFIG={ base44AppId:TEST_APP_ID, base44AppBaseUrl:'https://preview--ci-te
   await p.click('#mainNav [data-page=crm]');
   const card=p.locator(`.kcard[data-id="${proj.id}"]`);
   const cardText=await card.innerText();
-  ok(cardText.includes('Option A: signed ✓') && cardText.includes('Option C: signed ✓') && cardText.includes('Option B: waiting') && cardText.includes('Option E: waiting'),'7./8. the project card shows each option\'s own status (A and C signed with their dates, B, D, E waiting)');
+  ok(cardText.includes('Option A: signed ✓') && cardText.includes('Option C: signed ✓') && cardText.includes('Option B: sent') && cardText.includes('Option E: sent'),'7./8. the project card shows each option\'s own status (A and C signed with their dates, B, D, E sent)');
   const dl=p.waitForEvent('download',{timeout:60000});
   await card.locator('.sign-badge.sign-done',{hasText:'Option C'}).click();
   ok((await dl).suggestedFilename().includes('Option C') ,'7. the signed copy of each option can be downloaded from the client\'s CRM record');
