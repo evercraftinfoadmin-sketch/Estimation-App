@@ -25,7 +25,7 @@ const SIG_PNG='data:image/png;base64,'+Buffer.from('\x89PNG\r\n\x1a\nfake','lati
     if(url===MAIL+'/send'){ mails.push(b); return {status:200,body:{ok:true,from:'evercraft.pro@gmail.com',to:b.to}}; }
     if(auth!=='Bearer tok-ann') return {status:401,body:{error:'Sign in again.'}};
     if(url===SIGN+'/sign/create'){ n++; const id=String(n).padStart(64,'a'); const d={...b,id,status:'pending',createdAt:new Date().toISOString(),docHash:'f'.repeat(64)}; docs.set(id,d); return {status:200,body:{ok:true,id,url:`https://sign.test.invalid/s/token${n}xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`,createdAt:d.createdAt,docHash:d.docHash}}; }
-    if(url===SIGN+'/sign/status') return {status:200,body:{items:b.ids.filter(i=>docs.has(i)).map(i=>{const d=docs.get(i);return {id:i,type:d.type,title:d.title,status:d.status,signedAt:d.signedAt||'',signerName:d.signerName||''};})}};
+    if(url===SIGN+'/sign/status') return {status:200,body:{items:b.ids.filter(i=>docs.has(i)).map(i=>{const d=docs.get(i);return {id:i,type:d.type,title:d.title,status:d.status,viewedAt:d.viewedAt||'',signedAt:d.signedAt||'',signerName:d.signerName||''};})}};
     if(url===SIGN+'/sign/get'){ const d=docs.get(b.id); return d?{status:200,body:d}:{status:404,body:{error:'Document not found.'}}; }
     return {status:404,body:{error:'?'}};
   });
@@ -72,7 +72,7 @@ const SIG_PNG='data:image/png;base64,'+Buffer.from('\x89PNG\r\n\x1a\nfake','lati
   await p.waitForTimeout(300); if(await p.isVisible('#projectModal')) await p.click('#projectModal [data-close=projectModal]');
   await p.click('#mainNav [data-page=crm]'); await p.waitForTimeout(200);
   const card=()=>p.locator('.kcard',{hasText:'Ann Lee'});
-  ok((await card().locator('.sign-badge').textContent()).includes('Estimate: waiting'),'the card shows the estimate is waiting for a signature');
+  ok((await card().locator('.sign-badge').textContent()).includes('Estimate: sent'),'the card shows the estimate is sent for signature (not opened yet)');
   // Sending it for signature made the estimate Sent, so its CRM project starts in Prospects.
   ok(await p.evaluate(()=>loadEstimates()[0].status)==='sent' && await p.evaluate(()=>loadProjects()[0].stage)==='prospect','the estimate sent for signature is Sent, and its CRM project starts in Prospects');
   await card().locator('[data-action=to-job]').click();
@@ -85,7 +85,7 @@ const SIG_PNG='data:image/png;base64,'+Buffer.from('\x89PNG\r\n\x1a\nfake','lati
   ok(d.html.includes('class="pv-logo"'),'the Work Authorization has the company logo too');
   ok(d.html.includes('WORK AUTHORIZATION') && d.html.includes('1 Main St') && d.html.includes('$3,000.00') && d.html.includes('Nov 2, 2026') && d.html.includes('Our custom clause for Ann Lee') && !d.html.includes('{{'),'Work Authorization: client, address, total, start date and the edited text');
   o=await opened(); ok(o[0].includes('Work Authorization') && o[0].includes('/s/token2'),'the Work Authorization link is emailed');
-  ok((await card().locator('.sign-badge').allTextContents()).join('|').includes('Work Auth.: waiting'),'the card shows the Work Authorization is waiting');
+  ok((await card().locator('.sign-badge').allTextContents()).join('|').includes('Work Auth.: sent'),'the card shows the Work Authorization is sent, not opened yet');
 
   // the client signs → status refresh → signed PDF
   await p.evaluate(()=>{});
@@ -104,7 +104,7 @@ const SIG_PNG='data:image/png;base64,'+Buffer.from('\x89PNG\r\n\x1a\nfake','lati
 
   // Signatures page: the buttons on the right
   await p.click('#mainNav [data-page=signatures]');
-  const doneRow=p.locator('#signBody tr',{hasText:'signed ✓'}).first(), waitRow=p.locator('#signBody tr',{hasText:'waiting'}).first();
+  const doneRow=p.locator('#signBody tr',{hasText:'signed ✓'}).first(), waitRow=p.locator('#signBody tr',{hasText:'not opened yet'}).first();
   const dlPage=p.waitForEvent('download',{timeout:30000});
   await doneRow.getByText('Download signed PDF').click();
   ok((await dlPage).suggestedFilename().endsWith('- signed.pdf') && await doneRow.getByText('Download signed PDF').isEnabled(),'Signatures page: Download signed PDF');
@@ -129,22 +129,24 @@ const SIG_PNG='data:image/png;base64,'+Buffer.from('\x89PNG\r\n\x1a\nfake','lati
   d=[...docs.values()].at(-1); const invNo=await p.evaluate(()=>loadInvoices()[0].invoiceNumber);
   ok(d.type==='completion' && d.html.includes('CERTIFICATE OF COMPLETION') && d.html.includes(invNo) && d.html.includes('$3,000.00') && !d.html.includes('{{'),'Certificate of Completion: invoice number and balance filled in');
   ok(mails.length===1 && mails[0].text.includes('BALANCE DUE') && mails[0].text.includes('Certificate of Completion') && mails[0].text.includes('/s/token3'),'the invoice email carries the completion signing link');
-  ok((await card().locator('.sign-badge').allTextContents()).join('|').includes('Completion: waiting'),'the card shows the completion certificate is waiting');
+  ok((await card().locator('.sign-badge').allTextContents()).join('|').includes('Completion: sent'),'the card shows the completion certificate is sent');
 
   // the estimate gets signed too → Saved Estimates, Builder and the Signatures page show it
   for(const v of docs.values()) if(v.type==='estimate'){ Object.assign(v,{status:'signed',signedAt:new Date().toISOString(),signerName:'Ann Lee',signature:[...docs.values()].find(x=>x.type==='work_authorization').signature,ip:'198.51.100.2',userAgent:'Test',consent:'I agree.'}); }
   await p.evaluate(()=>refreshSignatures(true)); await p.waitForTimeout(300);
   if(await p.isVisible('#invoiceModal')) await p.click('#invoiceModal [data-close=invoiceModal]');
   await p.click('#mainNav [data-page=estimates]');
-  ok((await p.locator('#estimatesBody tr').first().locator('.sign-badge').textContent()).includes('Signature: signed ✓'),'Saved Estimates: the row shows the estimate is signed');
+  const estRow=p.locator('#estimatesBody tr').first();
+  ok((await estRow.locator('.doc-state').textContent()).includes('Signed ✓') && (await estRow.locator('.doc-signer').textContent()).includes('Ann Lee'),'Saved Estimates: the row shows the estimate is Signed, by whom and when');
+  ok((await estRow.getByText('View signed').getAttribute('href')).includes('/s/token1') && await estRow.getByText('View signed').getAttribute('target')==='_blank','Saved Estimates: "View signed" opens the signed document');
   let dl2=p.waitForEvent('download',{timeout:30000});
-  await p.locator('#estimatesBody tr').first().locator('.sign-done').click();
+  await estRow.locator('.doc-actions [data-action=sign-doc]').click();
   ok((await dl2).suggestedFilename().endsWith('- signed.pdf'),'Saved Estimates: clicking it downloads the signed PDF');
   await p.locator('#estimatesBody tr').first().locator('[data-action=open]').click();
   ok((await p.textContent('#builderMeta')).includes('Signature: signed ✓'),'Estimate Builder shows the signature status of the open estimate');
   await p.click('#mainNav [data-page=signatures]');
   const srows=await p.locator('#signBody tr').allTextContents();
-  ok(srows.length===3 && srows.some(t=>t.includes('Estimate') && t.includes('signed ✓')) && srows.some(t=>t.includes('Work Authorization') && t.includes('signed ✓')) && srows.some(t=>t.includes('Certificate of Completion') && t.includes('waiting')),'Signatures page lists all three documents with their status');
+  ok(srows.length===3 && srows.some(t=>t.includes('Estimate') && t.includes('signed ✓')) && srows.some(t=>t.includes('Work Authorization') && t.includes('signed ✓')) && srows.some(t=>t.includes('Certificate of Completion') && t.includes('sent')),'Signatures page lists all three documents with their status');
   ok((await p.textContent('#signSummary')).includes('2 signed · 1 waiting'),'Signatures page summary: 2 signed, 1 waiting');
   await p.selectOption('#signFilter','pending');
   ok(await p.locator('#signBody tr').count()===1,'filter: waiting for the client');
@@ -153,6 +155,55 @@ const SIG_PNG='data:image/png;base64,'+Buffer.from('\x89PNG\r\n\x1a\nfake','lati
   await p.locator('#signBody tr',{hasText:'Work Authorization'}).locator('text=Download signed PDF').click();
   ok((await dl2).suggestedFilename().startsWith('Work Authorization'),'Signatures page: Download signed PDF');
   await p.screenshot({path:OUT+'/signatures-page.png'});
+
+  // A single estimate: the client opens it (Viewed), then signs it → Signed and Accepted everywhere
+  const SIG2='b'.repeat(64), URL2='https://sign.test.invalid/s/tokenBxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+  const prj2=await p.evaluate(([SIG2,URL2])=>{
+    const now=new Date().toISOString();
+    const e=normalizeEstimate({id:'est-sig2',estimateNumber:'EST-2026-9001',date:'2026-12-01',clientName:'Bo Chen',clientEmail:'bo@x.com',address:'9 Oak St',
+      status:'sent',sentAt:now,customerTotal:500,items:[],crmProjectId:'crm-sig2',createdAt:now,updatedAt:now,
+      signatures:[{id:SIG2,type:'estimate',title:'Estimate EST-2026-9001 - 9 Oak St',status:'pending',url:URL2,sentTo:'bo@x.com',createdAt:now}]});
+    saveEstimates([...loadEstimates(),e]);
+    const pr=newProjectRecord({id:'crm-sig2',clientName:'Bo Chen',clientEmail:'bo@x.com',address:'9 Oak St',estimateId:'est-sig2',estimateNumber:'EST-2026-9001',stage:'prospect',prospectStatus:'quote_sent'});
+    saveProjects([...loadProjects(),pr]);
+    return pr.id;
+  },[SIG2,URL2]);
+  docs.set(SIG2,{type:'estimate',title:'Estimate EST-2026-9001 - 9 Oak St',status:'pending',viewedAt:'2026-12-28T17:00:00.000Z'});
+  await p.evaluate(()=>refreshSignatures(true)); await p.waitForTimeout(200);
+  await p.click('#mainNav [data-page=estimates]');
+  let row2=p.locator('#estimatesBody tr',{hasText:'EST-2026-9001'});
+  ok((await row2.locator('.doc-state').textContent()).includes('Viewed') && (await row2.textContent()).includes('opened'),'the client opened the estimate: the row shows Viewed and when');
+  let docsHtml=await p.evaluate(id=>projectDocumentsHtml(getProject(id)),prj2);
+  ok(docsHtml.includes('Estimate EST-2026-9001') && docsHtml.includes('Viewed') && docsHtml.includes('Contract (Work Authorization)') && docsHtml.includes('Not sent'),'project profile: each document with its own status (estimate Viewed, contract not sent)');
+  ok(await p.evaluate(id=>getProject(id).prospectStatus,prj2)==='quote_sent' && await p.evaluate(()=>getEstimate('est-sig2').status)==='sent','viewing alone changes no status');
+  Object.assign(docs.get(SIG2),{status:'signed',signedAt:'2026-12-28T17:05:00.000Z',signerName:'Bo Chen'});
+  await p.evaluate(()=>refreshSignatures(true)); await p.waitForTimeout(300);
+  ok(await p.evaluate(()=>getEstimate('est-sig2').status)==='accepted','a single estimate the client signed becomes Accepted by itself');
+  ok(await p.evaluate(id=>getProject(id).prospectStatus,prj2)==='quote_accepted','its CRM project follows: Quote accepted');
+  row2=p.locator('#estimatesBody tr',{hasText:'EST-2026-9001'});
+  ok((await row2.locator('.doc-state').textContent()).includes('Signed') && (await row2.locator('.doc-signer').textContent()).includes('Bo Chen') && await row2.locator('select[data-action=status]').inputValue()==='accepted','Saved Estimates (without reopening the page): Signed by Bo Chen, status Accepted');
+  docsHtml=await p.evaluate(id=>projectDocumentsHtml(getProject(id)),prj2);
+  ok(docsHtml.includes('Signed ✓') && docsHtml.includes('Bo Chen') && docsHtml.includes(URL2),'project profile: signed, by whom, when, with a link to the signed document');
+  ok((await p.innerText('.toast')).includes('Bo Chen signed'),'the team is told when a client signs');
+  const hist=await p.evaluate(id=>loadActivity().filter(a=>a.projectId===id).map(a=>a.kind),prj2);
+  ok(hist.includes('viewed') && hist.includes('signed'),'the lead history records "opened by the client" and "signed by the client"');
+  // A status chosen by hand after signing stays (the change happens once, when the signature arrives)
+  await p.evaluate(()=>setEstimateStatus('est-sig2','completed'));
+  await p.evaluate(()=>refreshSignatures(true)); await p.waitForTimeout(150);
+  ok(await p.evaluate(()=>getEstimate('est-sig2').status)==='completed','a status set by hand later is not overwritten');
+
+  // Repair of old data: estimates signed before this change, still Sent, become Accepted once
+  const fixed=await p.evaluate(()=>{
+    const now=new Date().toISOString();
+    const sig=(id,st)=>({id:id.repeat(64),type:'estimate',title:'x',status:st,url:'https://sign.test.invalid/s/x',createdAt:now,signedAt:st==='signed'?now:'',signerName:st==='signed'?'Old Client':''});
+    saveEstimates([...loadEstimates(),
+      normalizeEstimate({id:'est-old1',estimateNumber:'EST-2026-9002',status:'sent',items:[],signatures:[sig('c','pending'),sig('d','signed')],createdAt:now,updatedAt:now}),
+      normalizeEstimate({id:'est-old2',estimateNumber:'EST-2026-9003',status:'rejected',items:[],signatures:[sig('e','signed')],createdAt:now,updatedAt:now}),
+      normalizeEstimate({id:'est-old3',estimateNumber:'EST-2026-9004',status:'sent',items:[],signatures:[sig('f','pending')],createdAt:now,updatedAt:now})]);
+    localStorage.removeItem(SIGNED_BACKFILL_KEY);
+    return [backfillSignedEstimates(),backfillSignedEstimates(),getEstimate('est-old1').status,getEstimate('est-old2').status,getEstimate('est-old3').status];
+  });
+  ok(fixed[0]===1 && fixed[1]===0 && fixed[2]==='accepted' && fixed[3]==='rejected' && fixed[4]==='sent','one-time repair: a signed estimate still Sent becomes Accepted; Rejected by hand and unsigned ones stay; runs once '+JSON.stringify(fixed));
 
   // a card button sends it again; the estimate badge still waits
   ok(await card().locator('[data-action=sign-completion]').count()===1,'Project Completed cards have a "Completion Certificate" button');

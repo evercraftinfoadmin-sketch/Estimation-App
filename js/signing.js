@@ -36,7 +36,7 @@ function normalizeSignatures(list){
     id:String(s.id), type:s.type, title:String(s.title ?? ""),
     status:["pending","signed","cancelled"].includes(s.status) ? s.status : "pending",
     url:String(s.url ?? ""), sentTo:String(s.sentTo ?? ""),
-    createdAt:String(s.createdAt ?? ""), signedAt:String(s.signedAt ?? ""), signerName:String(s.signerName ?? ""),
+    createdAt:String(s.createdAt ?? ""), viewedAt:String(s.viewedAt ?? ""), signedAt:String(s.signedAt ?? ""), signerName:String(s.signerName ?? ""),
     ...(s.chosenOption ? {chosenOption:String(s.chosenOption)} : {})
   }));
 }
@@ -139,7 +139,7 @@ async function signCall(path, payload){
 async function createSignRequest({type, title, html, clientName, clientEmail, ref, estimateId, projectId, group, option}){
   const res=await signCall("/sign/create",{type,title,html,css:signDocCss(),clientName,clientEmail,company:companyName(),ref,group,option});
   if(res.error) return res;
-  const entry={id:res.id,type,title,status:"pending",url:res.url,sentTo:clientEmail||"",createdAt:res.createdAt,signedAt:"",signerName:""};
+  const entry={id:res.id,type,title,status:"pending",url:res.url,sentTo:clientEmail||"",createdAt:res.createdAt,viewedAt:"",signedAt:"",signerName:""};
   if(estimateId){
     const e=getEstimate(estimateId);
     if(e && updateEstimate(estimateId,{signatures:[...e.signatures,entry],updatedAt:nowISO()})) markEstimateSent(estimateId,"signature request");
@@ -342,6 +342,44 @@ function settleOption(est, signatures){
   }
 }
 
+// A single estimate (not an option of an offer, not a change order) that the client signed is
+// Accepted, and its CRM project follows ("Quote accepted"). Only a Draft or Sent estimate changes:
+// one already Accepted, Rejected or Completed by hand is left as it is.
+function settleSignedEstimate(est, signatures){
+  if(est.optionGroup || isChangeOrder(est)) return;
+  const s=latestSignature(signatures,"estimate");
+  if(!s || s.status!=="signed" || !["draft","sent"].includes(est.status)) return;
+  const saved=updateEstimate(est.id,{status:"accepted",updatedAt:nowISO()});
+  if(!saved) return;
+  if(BUILDER.id===est.id) BUILDER.status="accepted";
+  syncProjectFromEstimateStatus(saved);
+}
+
+// Every way a signature settles an estimate (single, option of an offer, change order).
+function settleSignedDocument(est, signatures){
+  settleOption(est,signatures);
+  settleChangeOrder(est,signatures);
+  settleSignedEstimate(est,signatures);
+}
+
+// One-time repair: estimates the client signed before signing changed the status are still
+// Draft or Sent. Runs once per browser and data copy, when the data is complete (like the
+// "Sent" repair in estimates.js). → how many changed.
+const SIGNED_BACKFILL_KEY = storageKey("evercraftEstimateSignedBackfill1");
+function backfillSignedEstimates(){
+  if(readStore(SIGNED_BACKFILL_KEY,false)) return 0;
+  let n=0;
+  for(const e of loadEstimates()){
+    if(!["draft","sent"].includes(e.status)) continue;
+    const s=e.optionGroup ? lastOptionSignature(e.signatures) : latestSignature(e.signatures,"estimate");
+    if(!s || s.status!=="signed") continue;
+    settleSignedDocument(e,e.signatures);
+    if((getEstimate(e.id) || e).status!==e.status) n++;
+  }
+  writeStore(SIGNED_BACKFILL_KEY,true);
+  return n;
+}
+
 async function refreshSignatures(force){
   if(!canSign() || SIGN_REFRESHING || (!force && Date.now()-SIGN_LAST_REFRESH<SIGN_REFRESH_MS)) return false;
   const pending=[];
@@ -356,12 +394,28 @@ async function refreshSignatures(force){
     if(res.error || !Array.isArray(res.items)){ SIGN_ERROR=res.error || "The signing service did not answer correctly."; return false; }
     SIGN_ERROR="";
     if(full) writeStore(SIGN_FULL_KEY,Date.now());
-    const byId=new Map(res.items.filter(i=>i.status!=="pending").map(i=>[i.id,i]));
+    // News: signed or withdrawn, or (still waiting) opened by the client for the first time.
+    const byId=new Map(res.items.filter(i=>i.status!=="pending" || i.viewedAt).map(i=>[i.id,i]));
     if(!byId.size) return false;
-    const apply=list=>{ let changed=false; const out=list.map(s=>{ const i=byId.get(s.id); if(!i || s.status!=="pending") return s; changed=true; return {...s,status:i.status,signedAt:i.signedAt||"",signerName:i.signerName||"",chosenOption:i.chosenOption||""}; }); return changed ? out : null; };
+    const apply=list=>{ let changed=false; const out=list.map(s=>{
+      const i=byId.get(s.id);
+      if(!i || s.status!=="pending") return s;
+      if(i.status==="pending"){
+        if(s.viewedAt || !i.viewedAt) return s;
+        changed=true; return {...s,viewedAt:i.viewedAt};
+      }
+      changed=true;
+      return {...s,status:i.status,viewedAt:i.viewedAt||s.viewedAt||"",signedAt:i.signedAt||"",signerName:i.signerName||"",chosenOption:i.chosenOption||""};
+    }); return changed ? out : null; };
     let any=false;
     loadProjects().forEach(p=>{ const n=apply(p.signatures); if(n){ updateProject(p.id,{signatures:n}); any=true; } });
-    loadEstimates().forEach(e=>{ const n=apply(e.signatures); if(n){ updateEstimate(e.id,{signatures:n,updatedAt:nowISO()}); any=true; settleOption(e,n); settleChangeOrder(e,n); } });
+    loadEstimates().forEach(e=>{
+      const n=apply(e.signatures);
+      if(!n) return;
+      updateEstimate(e.id,{signatures:n,updatedAt:nowISO()}); any=true;
+      // Signed or withdrawn just now (not only opened): the estimate's status follows.
+      if(n.some((s,i)=>s.status!==e.signatures[i].status)) settleSignedDocument(getEstimate(e.id) || e,n);
+    });
     if(any){
       const signed=[...byId.values()].filter(i=>i.status==="signed");
       if(signed.length) showToast(signed.map(i=>`✍ ${i.signerName} signed ${i.title}`).join(" · "));
@@ -369,6 +423,8 @@ async function refreshSignatures(force){
       if(!$("page-estimates").hidden) renderSavedEstimates();
       if(!$("page-signatures").hidden) renderSignaturesPage();
       if(!$("page-builder").hidden) updateBuilderMeta();
+      if(typeof EDITING_PROJECT_ID!=="undefined" && EDITING_PROJECT_ID && typeof renderProjectHistory==="function") renderProjectHistory(EDITING_PROJECT_ID);
+      if(typeof renderLeadPage==="function") renderLeadPage();
     }
     return any;
   }finally{
@@ -407,7 +463,85 @@ function signBadgeHtml(s, label){
   if(s.status==="cancelled") return `<span class="sign-badge sign-off" title="This signing link was closed.">✍ ${escapeHtml(label)}: ${s.chosenOption?`not chosen (client signed ${escapeHtml(s.chosenOption)})`:"withdrawn"}</span>`;
   const signed=s.status==="signed";
   return `<button type="button" class="sign-badge ${signed?"sign-done":"sign-wait"}" data-action="sign-doc" data-signed="${signed?1:0}" data-sign-id="${escapeHtml(s.id)}" data-sign-url="${escapeHtml(s.url)}"
-    title="${escapeHtml(signed?`Signed by ${s.signerName}. Click to download the signed PDF.`:"Waiting for the client's signature. Click to copy the link.")}">✍ ${escapeHtml(label)}: ${signed?`signed ✓${s.signedAt?` ${escapeHtml(formatDate(s.signedAt.slice(0,10)))}`:""}`:"waiting"}</button>`;
+    title="${escapeHtml(signed?`Signed by ${s.signerName}. Click to download the signed PDF.`:s.viewedAt?`Opened by the client ${formatDateTime(s.viewedAt)}, not signed yet. Click to copy the link.`:"Sent, not opened by the client yet. Click to copy the link.")}">✍ ${escapeHtml(label)}: ${signed?`signed ✓${s.signedAt?` ${escapeHtml(formatDate(s.signedAt.slice(0,10)))}`:""}`:s.viewedAt?"viewed 👁":"sent"}</button>`;
+}
+
+/* ---------- Document status: Draft / Sent / Viewed / Signed ---------- */
+
+const DOC_STATES = {
+  draft:{label:"Draft", cls:"doc-draft"},
+  sent:{label:"Sent", cls:"doc-sent"},
+  viewed:{label:"Viewed", cls:"doc-viewed"},
+  signed:{label:"Signed", cls:"doc-signed"},
+  withdrawn:{label:"Withdrawn", cls:"doc-off"}
+};
+
+// The state of a document from its newest signing request. sent: it went to the client another
+// way (email without a signing link), so it is Sent, not Draft.
+function docSignState(s, sent){
+  if(s){
+    if(s.status==="signed") return "signed";
+    if(s.status==="cancelled") return "withdrawn";
+    return s.viewedAt ? "viewed" : "sent";
+  }
+  return sent ? "sent" : "draft";
+}
+
+function docStateHtml(state){
+  const d=DOC_STATES[state] || DOC_STATES.draft;
+  return `<span class="doc-state ${d.cls}">${escapeHtml(d.label)}${state==="signed"?" ✓":""}</span>`;
+}
+
+// When and by whom, and the buttons to open the signed copy (or copy the link while waiting).
+function docSignDetailHtml(s, sentAt){
+  if(!s) return sentAt ? `<div class="small">Sent ${escapeHtml(formatDateTime(sentAt))}</div>` : "";
+  if(s.status==="signed"){
+    return `<div class="small doc-signer">✍ <b>${escapeHtml(s.signerName || "Client")}</b> · ${escapeHtml(formatDateTime(s.signedAt))}</div>
+      <div class="doc-actions">
+        <a class="btn btn-light btn-sm" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">View signed</a>
+        <button type="button" class="btn btn-light btn-sm" data-action="sign-doc" data-signed="1" data-sign-id="${escapeHtml(s.id)}" data-sign-url="${escapeHtml(s.url)}">PDF</button>
+      </div>`;
+  }
+  if(s.status==="cancelled") return `<div class="small">${s.chosenOption ? `not chosen (client signed ${escapeHtml(s.chosenOption)})` : "Signing link withdrawn"}</div>`;
+  return `<div class="small">Sent ${escapeHtml(formatDateTime(s.createdAt))}${s.viewedAt ? ` · opened ${escapeHtml(formatDateTime(s.viewedAt))}` : " · not opened yet"}</div>
+    <div class="doc-actions"><button type="button" class="btn btn-light btn-sm" data-action="sign-doc" data-signed="0" data-sign-id="${escapeHtml(s.id)}" data-sign-url="${escapeHtml(s.url)}">Copy link</button></div>`;
+}
+
+// An estimate's signature: the newest request, or the one that closed it ("not chosen").
+function estimateSignature(e){
+  const s=latestSignature(e.signatures,"estimate");
+  if(s) return s;
+  const other=e.optionGroup ? lastOptionSignature(e.signatures) : null;
+  return other && other.chosenOption ? other : null;
+}
+
+// Status, signer and time of an estimate (Saved Estimates row, project profile).
+function estimateDocStatusHtml(e){
+  if(!e) return "";
+  const s=estimateSignature(e);
+  // Without a signing link the status dropdown already says Draft / Sent: only the date is added.
+  if(!s) return e.status!=="draft" && e.sentAt ? `<div class="doc-status">${docSignDetailHtml(null,e.sentAt)}</div>` : "";
+  return `<div class="doc-status">${docStateHtml(docSignState(s,true))}${docSignDetailHtml(s,e.sentAt)}</div>`;
+}
+
+// The project profile: every document of the job with its own status. Estimates (each option and
+// change order on its own) and the contract (Work Authorization) are tracked separately.
+function projectDocumentsHtml(p){
+  const ests=loadEstimates().filter(e=>e.crmProjectId===p.id || e.id===p.estimateId)
+    .sort((a,b)=>(isChangeOrder(a)-isChangeOrder(b)) || String(a.estimateNumber).localeCompare(String(b.estimateNumber)));
+  const rows=ests.map(e=>{
+    const name=isChangeOrder(e) ? `${changeOrderLabel(e)} ${e.estimateNumber}` : `Estimate ${e.estimateNumber}${e.optionLabel ? ` · ${e.optionLabel}` : ""}`;
+    const s=estimateSignature(e);
+    return [name, docSignState(s,e.status!=="draft"), docSignDetailHtml(s,e.sentAt)];
+  });
+  for(const type of ["work_authorization","completion"]){
+    const s=latestSignature(p.signatures,type);
+    rows.push([type==="work_authorization" ? "Contract (Work Authorization)" : SIGN_TYPES.completion.label, docSignState(s,false), docSignDetailHtml(s,"")]);
+  }
+  return `<div class="doc-list" aria-label="Documents">
+    <h4>Documents</h4>
+    ${rows.map(([name,state,detail])=>`<div class="doc-row"><div class="doc-name">${escapeHtml(name)}</div><div>${docStateHtml(state)}</div><div class="doc-detail">${detail || `<span class="small muted">Not sent</span>`}</div></div>`).join("")}
+  </div>`;
 }
 
 // Badges on a CRM card: the estimate (each option of an offer on its own), Work Authorization,
@@ -422,12 +556,10 @@ function signBadgesHtml(p){
   return rows ? `<div class="kcard-signs">${rows}</div>` : "";
 }
 
-// Badge for a saved estimate (Saved Estimates row, Estimate Builder).
+// Badge for a saved estimate (Estimate Builder).
 function estimateSignBadgeHtml(e){
   if(!e) return "";
-  const s=latestSignature(e.signatures,"estimate");
-  const other=!s && e.optionGroup ? lastOptionSignature(e.signatures) : null; // "not chosen"
-  return signBadgeHtml(s || (other && other.chosenOption ? other : null),"Signature");
+  return signBadgeHtml(estimateSignature(e),"Signature");
 }
 
 async function handleSignBadge(btn){
@@ -461,7 +593,7 @@ function renderSignaturesPage(){
   refreshSignatures();
   const filter=$("signFilter").value, q=$("signSearch").value.trim().toLowerCase();
   const all=allSignatureRows();
-  const list=all.filter(r=>filter==="all" || r.status===filter)
+  const list=all.filter(r=>filter==="all" || (filter==="viewed" ? r.status==="pending" && r.viewedAt : r.status===filter))
     .filter(r=>!q || [r.title,r.client,r.address,r.sentTo,r.signerName].some(v=>String(v||"").toLowerCase().includes(q)));
   const signed=all.filter(r=>r.status==="signed").length, waiting=all.filter(r=>r.status==="pending").length;
   $("signSummary").textContent=all.length ? `${signed} signed · ${waiting} waiting for the client` : "";
@@ -472,7 +604,7 @@ function renderSignaturesPage(){
       <td data-label="Sent" class="small nowrap">${escapeHtml(formatDateTime(r.createdAt))}</td>
       <td data-label="Status">${r.status==="signed"
         ? `<span class="sign-badge sign-done">signed ✓</span><div class="small">${escapeHtml(r.signerName)} · ${escapeHtml(formatDateTime(r.signedAt))}</div>`
-        : r.status==="cancelled" ? `<span class="small">withdrawn</span>` : `<span class="sign-badge sign-wait">waiting</span>`}</td>
+        : r.status==="cancelled" ? `<span class="small">withdrawn</span>` : r.viewedAt ? `<span class="sign-badge sign-wait">viewed 👁</span><div class="small">opened ${escapeHtml(formatDateTime(r.viewedAt))}</div>` : `<span class="sign-badge sign-wait">sent</span><div class="small">not opened yet</div>`}</td>
       <td data-label="Actions"><div class="row-actions">
         ${r.status==="signed"?`<button class="btn btn-primary btn-sm" data-action="sign-doc" data-signed="1" data-sign-id="${escapeHtml(r.id)}" data-sign-url="${escapeHtml(r.url)}">Download signed PDF</button>`:""}
         <a class="btn btn-light btn-sm" href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">${r.status==="signed"?"View online":"Open signing page"}</a>

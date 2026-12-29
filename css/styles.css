@@ -515,6 +515,23 @@ a.btn{text-decoration:none}
 .lead-chip{border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;border:1px solid var(--line);background:#f9fafb;color:#374151}
 .lead-chip.lead-ok{background:#d1fae5;border-color:#a7f3d0;color:#065f46}
 .lead-chip.lead-wait{background:#fef3c7;border-color:#fde68a;color:#92400e}
+/* Document status: Draft / Sent / Viewed / Signed (signing.js) */
+.doc-state{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;border:1px solid transparent;white-space:nowrap}
+.doc-draft{background:#f3f4f6;color:#4b5563;border-color:#e5e7eb}
+.doc-sent{background:#dbeafe;color:#1e40af;border-color:#bfdbfe}
+.doc-viewed{background:#fef3c7;color:#92400e;border-color:#fde68a}
+.doc-signed{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+.doc-off{background:#f1f5f9;color:#64748b;border-color:#e2e8f0}
+.doc-status{margin-top:6px}
+.doc-status .small{margin-top:3px}
+.doc-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.doc-list{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0 0 12px}
+.doc-list h4{margin:2px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280}
+.doc-row{display:grid;grid-template-columns:minmax(140px,1.2fr) auto minmax(160px,2fr);gap:10px;align-items:start;padding:7px 0;border-top:1px solid var(--line)}
+.doc-row:first-of-type{border-top:0}
+.doc-name{font-weight:600;font-size:13px}
+.doc-detail .doc-actions{margin-top:4px}
+@media (max-width:640px){.doc-row{grid-template-columns:1fr auto}.doc-detail{grid-column:1 / -1}}
 .hist-list{list-style:none;margin:0 0 10px;padding:0;border-left:2px solid var(--line);margin-left:12px}
 .hist-item{display:flex;gap:10px;padding:8px 0 8px 0;position:relative}
 .hist-icon{flex:none;width:26px;height:26px;margin-left:-14px;border-radius:50%;background:#fff;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:13px}

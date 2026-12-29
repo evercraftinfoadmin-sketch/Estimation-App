@@ -61,6 +61,13 @@ global.fetch=async(url,opts={})=>{
   ok((await page.title())==='Please sign: Work Authorization - EST-2026-1001' && (await page.textContent('.doc')).includes('Ann Lee authorizes the work'),'client opens the link and sees the document');
   ok(await page.inputValue('#name')==='Ann Lee' && await page.isDisabled('#sign'),'name filled in; Sign is off until a signature is drawn and the box is ticked');
   ok(!(await page.evaluate(()=>window.__alerted)),'no script from the document runs');
+  // Opening the page counts as "Viewed" (sent by the page's script, so link previews do not count)
+  for(let i=0;i<50 && !JSON.parse(await E.MAIL_KV.get('sig:'+c.id)).viewedAt;i++) await new Promise(r=>setTimeout(r,50));
+  const seen=JSON.parse(await E.MAIL_KV.get('sig:'+c.id)).viewedAt;
+  j=await (await team('/sign/status',{ids:[c.id]})).json();
+  ok(seen && j.items.length===1 && j.items[0].status==='pending' && j.items[0].viewedAt===seen,'the client opening the page is recorded once: the CRM\'s regular check sees "Viewed" (still waiting)');
+  r=await call('/s/'+token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({viewed:true})});
+  ok(r.status===200 && JSON.parse(await E.MAIL_KV.get('sig:'+c.id)).viewedAt===seen,'opening it again keeps the first time (no new storage write)');
   const box=await page.locator('#pad').boundingBox();
   await page.mouse.move(box.x+40,box.y+120); await page.mouse.down();
   for(let i=1;i<=12;i++) await page.mouse.move(box.x+40+i*30,box.y+120-Math.sin(i)*40);
@@ -84,7 +91,7 @@ global.fetch=async(url,opts={})=>{
 
   // CRM sees it signed and can fetch the full record
   j=await (await team('/sign/status',{ids:[c.id]})).json();
-  ok(j.items[0].status==='signed' && j.items[0].signerName==='Ann Lee' && j.items[0].signedAt,'status: signed, with signer and time');
+  ok(j.items[0].status==='signed' && j.items[0].signerName==='Ann Lee' && j.items[0].signedAt && j.items[0].viewedAt===seen,'status: signed, with signer and time (and when it was first opened)');
   j=await (await team('/sign/get',{id:c.id})).json();
   ok(j.signature && j.docHash===c.docHash && j.html.includes('WORK AUTHORIZATION'),'the CRM gets the signed document for the signed PDF');
   r=await team('/sign/get',{id:c.id},'tok-none'); ok(r.status===403,'outsiders cannot read signed documents');
@@ -99,7 +106,7 @@ global.fetch=async(url,opts={})=>{
   ok(r.status===400,'a fake signature image is refused');
   r=await call('/s/'+t2,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Ann Lee',agree:true,signature:rec.signature})});
   const dec=raw=>Buffer.from(((raw.split('Content-Transfer-Encoding: base64\r\n\r\n')[1])||'').split('\r\n--')[0].replace(/\r\n/g,''),'base64').toString('utf8');
-  ok(r.status===200 && mails.length===2 && /To: <evercraft\.pro@gmail\.com>/.test(mails[0]) && /To: <ann@x\.com>/.test(mails[1]) && dec(mails[1]).includes('/s/'+t2),'after signing, the company is notified and the client gets a link to the signed copy');
+  ok(r.status===200 && mails.length===3 && /To: <evercraft\.pro@gmail\.com>/.test(mails[0]) && /To: <m@x\.com>/.test(mails[1]) && /Subject: .*Signed/.test(mails[1]+dec(mails[1])) && /To: <ann@x\.com>/.test(mails[2]) && dec(mails[2]).includes('/s/'+t2),'after signing, the company and the manager who sent it are notified, and the client gets a link to the signed copy');
   r=await team('/sign/create',DOC); const c3=await r.json();
   r=await team('/sign/cancel',{id:c3.id}); ok(r.status===200,'a pending document can be withdrawn');
   await page.goto(c3.url); ok((await page.textContent('h1')).includes('withdrawn'),'a withdrawn link says so');
